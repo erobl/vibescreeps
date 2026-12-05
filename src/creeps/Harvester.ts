@@ -1,69 +1,134 @@
 import { CreepJob } from "creeps/CreepJob";
 
 export class Harvester extends CreepJob {
-    containerId: Id<StructureContainer> | undefined;
-    sourceId: Id<Source>;
-    constructor(creep: Creep) {
-        super(creep);
-        if(creep.name in this.creep.room.memory.creepAllocation) {
-            this.containerId = this.creep.room.memory.creepAllocation[creep.name];
-        } else {
-            this.containerId = undefined
-        }
+  private containerId: Id<StructureContainer> | undefined;
+  private sourceId: Id<Source> | undefined;
 
-        if(this.creep.room.memory.containerSource == undefined) {
-            this.creep.room.memory.containerSource = {};
-        }
+  public constructor(creep: Creep) {
+    super(creep);
 
-        this.sourceId = this.creep.room.memory.containerSource[this.containerId as string];
-        if(this.sourceId == undefined && this.containerId != undefined) {
-            var container = Game.getObjectById(this.containerId);
-            if(container != null) {
-                var source = container.pos.findClosestByPath(FIND_SOURCES);
-                if(source != null) {
-                    this.sourceId = source.id;
-                    this.creep.room.memory.containerSource[this.containerId] = this.sourceId;
-                } else {
-                    console.log("No sources found in this room");
-                }
-            }
-        }
+    if (!this.creep.room.memory.creepAllocation) {
+      this.creep.room.memory.creepAllocation = {};
+    }
+    if (!this.creep.room.memory.containerSource) {
+      this.creep.room.memory.containerSource = {};
     }
 
-    run() {
-        if(this.containerId == undefined) {
-          // try to claim a new container
-          var containers = this.creep.room.find<StructureContainer>(FIND_STRUCTURES,
-              { filter: { structureType: STRUCTURE_CONTAINER } });
-          var nameAssigned = false;
-          for(var container of containers) {
-            var assigned = false;
-            for(let creepId in this.creep.room.memory.creepAllocation) {
-                if(container.id == this.creep.room.memory.creepAllocation[creepId]) {
-                    assigned = true;
-                }
-            }
-
-            if(!assigned) {
-                this.creep.room.memory.creepAllocation[this.creep.name] = container.id;
-                nameAssigned = true;
-                break;
-            }
-          }
-          this.containerId = this.creep.room.memory.creepAllocation[this.creep.name];
-        }
-
-        if(this.containerId != undefined) {
-          var target = Game.getObjectById(this.containerId);
-          var source = Game.getObjectById(this.sourceId);
-
-          if(source != null && target != null && !this.creep.pos.isEqualTo(target)) {
-              this.creep.moveTo(target);
-          }
-
-          if(source != null && target != null) {
-              this.creep.harvest(source)
-          }
-        }
+    this.containerId = this.creep.room.memory.creepAllocation[creep.name];
+    if (this.containerId) {
+      // Clear stale allocation if container was destroyed
+      if (!Game.getObjectById(this.containerId)) {
+        delete this.creep.room.memory.creepAllocation[creep.name];
+        this.containerId = undefined;
+      } else {
+        this.sourceId = this.resolveSourceForContainer(this.containerId);
+      }
     }
+  }
+
+  public run(): void {
+    const hasCarry = this.creep.getActiveBodyparts(CARRY) > 0;
+    const hasHaulers = this.roomHasHaulers();
+
+    // Use static container mining if we have no CARRY parts, or if haulers are active and a source container exists
+    if (!hasCarry || hasHaulers) {
+      if (!this.containerId) {
+        this.claimSourceContainer();
+      }
+
+      if (this.containerId && this.sourceId) {
+        this.runStaticMiner(this.containerId, this.sourceId);
+        return;
+      }
+    }
+
+    // Fallback / RCL 1 bootstrap mode: harvest and deliver energy directly
+    this.runMobileHarvester();
+  }
+
+  private roomHasHaulers(): boolean {
+    for (const name in Game.creeps) {
+      const c = Game.creeps[name];
+      if (c.memory.role === "hauler" && c.memory.room === this.creep.room.name) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private claimSourceContainer(): void {
+    const sourceContainers = this.creep.room.find<StructureContainer>(FIND_STRUCTURES, {
+      filter: (s): s is StructureContainer =>
+        s.structureType === STRUCTURE_CONTAINER && s.pos.findInRange(FIND_SOURCES, 1).length > 0
+    });
+
+    const allocatedIds = new Set(Object.values(this.creep.room.memory.creepAllocation));
+    for (const container of sourceContainers) {
+      if (!allocatedIds.has(container.id)) {
+        this.creep.room.memory.creepAllocation[this.creep.name] = container.id;
+        this.containerId = container.id;
+        this.sourceId = this.resolveSourceForContainer(container.id);
+        return;
+      }
+    }
+  }
+
+  private resolveSourceForContainer(containerId: Id<StructureContainer>): Id<Source> | undefined {
+    const cached = this.creep.room.memory.containerSource[containerId];
+    if (cached && Game.getObjectById(cached)) {
+      return cached;
+    }
+
+    const container = Game.getObjectById(containerId);
+    if (!container) {
+      return undefined;
+    }
+
+    const sources = container.pos.findInRange(FIND_SOURCES, 1);
+    if (sources.length > 0) {
+      this.creep.room.memory.containerSource[containerId] = sources[0].id;
+      return sources[0].id;
+    }
+
+    return undefined;
+  }
+
+  private runStaticMiner(containerId: Id<StructureContainer>, sourceId: Id<Source>): void {
+    const container = Game.getObjectById(containerId);
+    const source = Game.getObjectById(sourceId);
+    if (!container || !source) {
+      return;
+    }
+
+    if (!this.creep.pos.isEqualTo(container.pos)) {
+      this.creep.moveTo(container.pos, { visualizePathStyle: { stroke: "#ffaa00" }, reusePath: 5 });
+      return;
+    }
+
+    this.creep.harvest(source);
+  }
+
+  private runMobileHarvester(): void {
+    this.updateWorkingState();
+
+    if (!this.creep.memory.working) {
+      this.harvestClosestSource();
+      return;
+    }
+
+    if (this.deliverEnergyToSpawnsAndTowers()) {
+      return;
+    }
+
+    // If spawns/extensions/towers are full, help build or upgrade so we never sit idle
+    const site = this.creep.pos.findClosestByPath(FIND_CONSTRUCTION_SITES);
+    if (site) {
+      if (this.creep.build(site) === ERR_NOT_IN_RANGE) {
+        this.creep.moveTo(site, { visualizePathStyle: { stroke: "#ffffff" }, reusePath: 5 });
+      }
+      return;
+    }
+
+    this.upgradeController();
+  }
 }

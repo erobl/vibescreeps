@@ -1,0 +1,40 @@
+import { assert } from "chai";
+import { SpawnManager } from "../../src/managers/SpawnManager";
+
+describe("SpawnManager.buildBody", () => {
+  before(() => {
+    // Define Screeps body part constants in the Node test environment
+    (global as any).WORK = "work";
+    (global as any).CARRY = "carry";
+    (global as any).MOVE = "move";
+  });
+
+  it("returns empty body if energy is below 200", () => {
+    assert.deepEqual(SpawnManager.buildBody("harvester", 150), []);
+  });
+
+  it("builds a 200-energy starter worker for emergency recovery", () => {
+    assert.deepEqual(SpawnManager.buildBody("harvester", 200), ["work", "carry", "move"]);
+  });
+
+  it("uses leftover 100 energy at 300 RCL 1 capacity", () => {
+    assert.deepEqual(SpawnManager.buildBody("upgrader", 300), ["work", "carry", "move", "carry", "move"]);
+  });
+
+  it("scales static harvester up to 5 WORK parts + 2 MOVE", () => {
+    assert.deepEqual(SpawnManager.buildBody("harvester", 600, true), [
+      "work",
+      "work",
+      "move",
+      "work",
+      "work",
+      "work",
+      "move"
+    ]);
+  });
+
+  it("scales hauler as CARRY/MOVE pairs up to 16 parts", () => {
+    assert.deepEqual(SpawnManager.buildBody("hauler", 300), ["carry", "move", "carry", "move", "carry", "move"]);
+    assert.equal(SpawnManager.buildBody("hauler", 5000).length, 16);
+  });
+});

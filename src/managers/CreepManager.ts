@@ -1,22 +1,49 @@
+import { Builder } from "creeps/Builder";
 import { CreepJob } from "creeps/CreepJob";
 import { Harvester } from "creeps/Harvester";
+import { Hauler } from "creeps/Hauler";
+import { Upgrader } from "creeps/Upgrader";
 
 export class CreepManager {
-    creeps : CreepJob[];
-    constructor() {
-        this.creeps = [];
-        for(var c in Game.creeps) {
-            var creep = Game.creeps[c];
-            if(creep.memory.role == "harvester") {
-                var harvester = new Harvester(creep);
-                this.creeps.push(harvester);
-            }
-        }
-    }
+  private creeps: CreepJob[];
 
-    run() {
-        for(var creep of this.creeps) {
-            creep.run();
-        }
+  public constructor() {
+    this.creeps = [];
+    for (const name in Game.creeps) {
+      const creep = Game.creeps[name];
+      if (!creep || creep.spawning || !creep.memory) {
+        continue;
+      }
+
+      const job = this.createJob(creep);
+      if (job) {
+        this.creeps.push(job);
+      }
     }
+  }
+
+  public run(): void {
+    for (const job of this.creeps) {
+      try {
+        job.run();
+      } catch (err) {
+        console.log(`Error running creep ${job.creep.name} (${job.creep.memory.role}): ${String(err)}`);
+      }
+    }
+  }
+
+  private createJob(creep: Creep): CreepJob | null {
+    switch (creep.memory.role) {
+      case "harvester":
+        return new Harvester(creep);
+      case "hauler":
+        return new Hauler(creep);
+      case "upgrader":
+        return new Upgrader(creep);
+      case "builder":
+        return new Builder(creep);
+      default:
+        return null;
+    }
+  }
 }
