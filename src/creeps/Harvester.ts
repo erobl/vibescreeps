@@ -62,9 +62,18 @@ export class Harvester extends CreepJob {
         s.structureType === STRUCTURE_CONTAINER && s.pos.findInRange(FIND_SOURCES, 1).length > 0
     });
 
-    const allocatedIds = new Set(Object.values(this.creep.room.memory.creepAllocation));
+    const activelyAllocatedIds = new Set<Id<StructureContainer>>();
+    const allocation = this.creep.room.memory.creepAllocation;
+    for (const creepName in allocation) {
+      const holder = Game.creeps[creepName];
+      // Treat containers held by missing or dying (< 50 TTL) harvesters as ready for handoff
+      if (holder && (holder.ticksToLive === undefined || holder.ticksToLive >= 50)) {
+        activelyAllocatedIds.add(allocation[creepName]);
+      }
+    }
+
     for (const container of sourceContainers) {
-      if (!allocatedIds.has(container.id)) {
+      if (!activelyAllocatedIds.has(container.id)) {
         this.creep.room.memory.creepAllocation[this.creep.name] = container.id;
         this.containerId = container.id;
         this.sourceId = this.resolveSourceForContainer(container.id);
@@ -101,7 +110,7 @@ export class Harvester extends CreepJob {
     }
 
     if (!this.creep.pos.isEqualTo(container.pos)) {
-      this.creep.moveTo(container.pos, { visualizePathStyle: { stroke: "#ffaa00" }, reusePath: 5 });
+      this.moveToTarget(container.pos, "#ffaa00", 0);
       return;
     }
 
@@ -124,7 +133,7 @@ export class Harvester extends CreepJob {
     const site = this.creep.pos.findClosestByPath(FIND_CONSTRUCTION_SITES);
     if (site) {
       if (this.creep.build(site) === ERR_NOT_IN_RANGE) {
-        this.creep.moveTo(site, { visualizePathStyle: { stroke: "#ffffff" }, reusePath: 5 });
+        this.moveToTarget(site, "#ffffff", 3);
       }
       return;
     }

@@ -77,6 +77,38 @@ export class WorldManager {
     if (!Memory.stats) {
       return;
     }
+
+    const progress: Record<string, number> = {};
+    const progressPercentage: Record<string, number> = {};
+    const creepRoles: Record<string, Record<string, number>> = {};
+
+    for (const roomName in Game.rooms) {
+      const room = Game.rooms[roomName];
+      if (!room.controller || !room.controller.my) {
+        continue;
+      }
+      progress[roomName] = room.controller.progress;
+      progressPercentage[roomName] =
+        room.controller.progressTotal > 0
+          ? Math.round((room.controller.progress / room.controller.progressTotal) * 1000) / 10
+          : 100;
+      creepRoles[roomName] = {};
+    }
+
+    for (const name in Game.creeps) {
+      const creep = Game.creeps[name];
+      const rName = creep.memory?.room;
+      const role = creep.memory?.role;
+      if (rName && role && creepRoles[rName]) {
+        creepRoles[rName][role] = (creepRoles[rName][role] ?? 0) + 1;
+      }
+    }
+
+    Memory.stats.progress = progress;
+    Memory.stats.progressPercentage = progressPercentage;
+    Memory.stats.creepRoles = creepRoles;
+    delete Memory.stats.minCreepRoles;
+
     if (Game.cpu) {
       Memory.stats.cpu = {
         bucket: Game.cpu.bucket,

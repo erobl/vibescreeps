@@ -9,6 +9,9 @@ export class Hauler extends CreepJob {
       return;
     }
 
+    // Clear container reservation once full and delivering
+    delete this.creep.memory.targetContainerId;
+
     if (this.deliverEnergyToSpawnsAndTowers()) {
       return;
     }
@@ -16,7 +19,7 @@ export class Hauler extends CreepJob {
     // Deliver excess energy to storage or non-source containers (e.g. controller container)
     if (this.creep.room.storage && this.creep.room.storage.store.getFreeCapacity(RESOURCE_ENERGY) > 0) {
       if (this.creep.transfer(this.creep.room.storage, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {
-        this.creep.moveTo(this.creep.room.storage, { visualizePathStyle: { stroke: "#ffffff" }, reusePath: 5 });
+        this.moveToTarget(this.creep.room.storage, "#ffffff");
       }
       return;
     }
@@ -29,7 +32,7 @@ export class Hauler extends CreepJob {
     });
     if (sinkContainer) {
       if (this.creep.transfer(sinkContainer, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {
-        this.creep.moveTo(sinkContainer, { visualizePathStyle: { stroke: "#ffffff" }, reusePath: 5 });
+        this.moveToTarget(sinkContainer, "#ffffff");
       }
     }
   }
@@ -41,7 +44,7 @@ export class Hauler extends CreepJob {
     });
     if (dropped) {
       if (this.creep.pickup(dropped) === ERR_NOT_IN_RANGE) {
-        this.creep.moveTo(dropped, { visualizePathStyle: { stroke: "#ffaa00" }, reusePath: 5 });
+        this.moveToTarget(dropped, "#ffaa00");
       }
       return;
     }
@@ -52,24 +55,16 @@ export class Hauler extends CreepJob {
     });
     if (tombstone) {
       if (this.creep.withdraw(tombstone, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {
-        this.creep.moveTo(tombstone, { visualizePathStyle: { stroke: "#ffaa00" }, reusePath: 5 });
+        this.moveToTarget(tombstone, "#ffaa00");
       }
       return;
     }
 
-    // 3. Fullest source container
-    const sourceContainers = this.creep.room.find<StructureContainer>(FIND_STRUCTURES, {
-      filter: (s): s is StructureContainer =>
-        s.structureType === STRUCTURE_CONTAINER &&
-        s.pos.findInRange(FIND_SOURCES, 1).length > 0 &&
-        s.store[RESOURCE_ENERGY] >= 50
-    });
-
-    if (sourceContainers.length > 0) {
-      sourceContainers.sort((a, b) => b.store[RESOURCE_ENERGY] - a.store[RESOURCE_ENERGY]);
-      const target = sourceContainers[0];
+    // 3. Spread across source containers so multiple haulers don't target the same container
+    const target = this.pickSourceContainer();
+    if (target) {
       if (this.creep.withdraw(target, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {
-        this.creep.moveTo(target, { visualizePathStyle: { stroke: "#ffaa00" }, reusePath: 5 });
+        this.moveToTarget(target, "#ffaa00");
       }
       return;
     }
@@ -81,8 +76,53 @@ export class Hauler extends CreepJob {
       this.creep.room.energyAvailable < this.creep.room.energyCapacityAvailable
     ) {
       if (this.creep.withdraw(this.creep.room.storage, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {
-        this.creep.moveTo(this.creep.room.storage, { visualizePathStyle: { stroke: "#ffaa00" }, reusePath: 5 });
+        this.moveToTarget(this.creep.room.storage, "#ffaa00");
       }
     }
+  }
+
+  private pickSourceContainer(): StructureContainer | null {
+    // Keep existing reservation if it still has energy
+    if (this.creep.memory.targetContainerId) {
+      const existing = Game.getObjectById(this.creep.memory.targetContainerId);
+      if (existing && existing.store[RESOURCE_ENERGY] >= 50) {
+        return existing;
+      }
+      delete this.creep.memory.targetContainerId;
+    }
+
+    const sourceContainers = this.creep.room.find<StructureContainer>(FIND_STRUCTURES, {
+      filter: (s): s is StructureContainer =>
+        s.structureType === STRUCTURE_CONTAINER &&
+        s.pos.findInRange(FIND_SOURCES, 1).length > 0 &&
+        s.store[RESOURCE_ENERGY] >= 50
+    });
+
+    if (sourceContainers.length === 0) {
+      return null;
+    }
+
+    const claimedByOthers = new Set<Id<StructureContainer>>();
+    for (const name in Game.creeps) {
+      const other = Game.creeps[name];
+      if (
+        other.name !== this.creep.name &&
+        other.memory.role === "hauler" &&
+        other.memory.room === this.creep.room.name &&
+        !other.memory.working &&
+        other.memory.targetContainerId
+      ) {
+        claimedByOthers.add(other.memory.targetContainerId);
+      }
+    }
+
+    // Prefer unclaimed containers, sorted by highest energy
+    const unclaimed = sourceContainers.filter(c => !claimedByOthers.has(c.id));
+    const candidates = unclaimed.length > 0 ? unclaimed : sourceContainers;
+    candidates.sort((a, b) => b.store[RESOURCE_ENERGY] - a.store[RESOURCE_ENERGY]);
+
+    const chosen = candidates[0];
+    this.creep.memory.targetContainerId = chosen.id;
+    return chosen;
   }
 }

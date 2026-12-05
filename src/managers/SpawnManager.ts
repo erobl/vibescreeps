@@ -21,7 +21,7 @@ export class SpawnManager {
       return;
     }
 
-    const counts = this.getRoleCounts();
+    const counts = this.getRoleCounts(true);
     const targets = this.getRoleTargets();
 
     for (const spawn of spawns) {
@@ -73,7 +73,7 @@ export class SpawnManager {
     }
   }
 
-  public getRoleCounts(): RoleTargets {
+  public getRoleCounts(excludeDying = false): RoleTargets {
     const counts: RoleTargets = {
       builder: 0,
       defender: 0,
@@ -84,9 +84,19 @@ export class SpawnManager {
 
     for (const name in Game.creeps) {
       const creep = Game.creeps[name];
-      if (creep.memory.room === this.room.name && creep.memory.role in counts) {
-        counts[creep.memory.role] += 1;
+      if (creep.memory.room !== this.room.name || !(creep.memory.role in counts)) {
+        continue;
       }
+      if (
+        excludeDying &&
+        (creep.memory.role === "harvester" || creep.memory.role === "hauler") &&
+        !creep.spawning &&
+        creep.ticksToLive !== undefined &&
+        creep.ticksToLive < 50
+      ) {
+        continue;
+      }
+      counts[creep.memory.role] += 1;
     }
 
     return counts;
@@ -156,7 +166,12 @@ export class SpawnManager {
 
     for (const name in Game.creeps) {
       const creep = Game.creeps[name];
-      if (creep.memory.room === this.room.name && creep.memory.role === "harvester" && creep.memory.sourceId) {
+      if (
+        creep.memory.room === this.room.name &&
+        creep.memory.role === "harvester" &&
+        creep.memory.sourceId &&
+        (creep.ticksToLive === undefined || creep.ticksToLive >= 50)
+      ) {
         const current = sourceCounts.get(creep.memory.sourceId);
         if (current !== undefined) {
           sourceCounts.set(creep.memory.sourceId, current + 1);

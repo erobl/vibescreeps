@@ -12,7 +12,7 @@ export class Builder extends CreepJob {
     const site = this.findPrioritySite();
     if (site) {
       if (this.creep.build(site) === ERR_NOT_IN_RANGE) {
-        this.creep.moveTo(site, { visualizePathStyle: { stroke: "#00ff88" }, reusePath: 5 });
+        this.moveToTarget(site, "#00ff88", 3);
       }
       return;
     }
@@ -26,7 +26,7 @@ export class Builder extends CreepJob {
     });
     if (repairTarget) {
       if (this.creep.repair(repairTarget) === ERR_NOT_IN_RANGE) {
-        this.creep.moveTo(repairTarget, { visualizePathStyle: { stroke: "#00ccff" }, reusePath: 5 });
+        this.moveToTarget(repairTarget, "#00ccff", 3);
       }
       return;
     }

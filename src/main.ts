@@ -19,6 +19,9 @@ declare global {
     // eslint-disable-next-line camelcase
     source_room?: string;
     sourceId?: Id<Source>;
+    targetContainerId?: Id<StructureContainer>;
+    lastPos?: string;
+    stuckTicks?: number;
   }
 
   interface RoomMemory {

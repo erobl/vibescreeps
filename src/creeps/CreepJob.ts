@@ -13,6 +13,30 @@ export abstract class CreepJob {
   public abstract run(): void;
 
   /**
+   * Moves toward a target with lightweight stuck detection:
+   * uses path reuse (5 ticks) normally, but immediately re-paths around creeps if stuck for 2+ ticks.
+   */
+  protected moveToTarget(target: RoomPosition | { pos: RoomPosition }, color = "#ffffff", range = 1): void {
+    const posKey = `${this.creep.pos.x},${this.creep.pos.y}`;
+    if (this.creep.fatigue === 0) {
+      if (this.creep.memory.lastPos === posKey) {
+        this.creep.memory.stuckTicks = (this.creep.memory.stuckTicks ?? 0) + 1;
+      } else {
+        this.creep.memory.stuckTicks = 0;
+        this.creep.memory.lastPos = posKey;
+      }
+    }
+
+    const isStuck = (this.creep.memory.stuckTicks ?? 0) >= 2;
+    this.creep.moveTo(target, {
+      ignoreCreeps: !isStuck,
+      range,
+      reusePath: isStuck ? 0 : 5,
+      visualizePathStyle: { stroke: color }
+    });
+  }
+
+  /**
    * Standard Screeps state toggle: switch to working when full, and stop working when empty.
    */
   protected updateWorkingState(): void {
@@ -34,7 +58,7 @@ export abstract class CreepJob {
     });
     if (dropped) {
       if (this.creep.pickup(dropped) === ERR_NOT_IN_RANGE) {
-        this.creep.moveTo(dropped, { visualizePathStyle: { stroke: "#ffaa00" }, reusePath: 5 });
+        this.moveToTarget(dropped, "#ffaa00");
       }
       return;
     }
@@ -45,7 +69,7 @@ export abstract class CreepJob {
     });
     if (tombstone) {
       if (this.creep.withdraw(tombstone, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {
-        this.creep.moveTo(tombstone, { visualizePathStyle: { stroke: "#ffaa00" }, reusePath: 5 });
+        this.moveToTarget(tombstone, "#ffaa00");
       }
       return;
     }
@@ -58,7 +82,7 @@ export abstract class CreepJob {
     });
     if (energyStructure) {
       if (this.creep.withdraw(energyStructure, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {
-        this.creep.moveTo(energyStructure, { visualizePathStyle: { stroke: "#ffaa00" }, reusePath: 5 });
+        this.moveToTarget(energyStructure, "#ffaa00");
       }
       return;
     }
@@ -87,7 +111,7 @@ export abstract class CreepJob {
 
     if (source) {
       if (this.creep.harvest(source) === ERR_NOT_IN_RANGE) {
-        this.creep.moveTo(source, { visualizePathStyle: { stroke: "#ffaa00" }, reusePath: 5 });
+        this.moveToTarget(source, "#ffaa00");
       }
     }
   }
@@ -105,7 +129,7 @@ export abstract class CreepJob {
 
     if (spawnOrExt) {
       if (this.creep.transfer(spawnOrExt, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {
-        this.creep.moveTo(spawnOrExt, { visualizePathStyle: { stroke: "#ffffff" }, reusePath: 5 });
+        this.moveToTarget(spawnOrExt, "#ffffff");
       }
       return true;
     }
@@ -117,7 +141,7 @@ export abstract class CreepJob {
 
     if (tower) {
       if (this.creep.transfer(tower, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {
-        this.creep.moveTo(tower, { visualizePathStyle: { stroke: "#ffffff" }, reusePath: 5 });
+        this.moveToTarget(tower, "#ffffff");
       }
       return true;
     }
@@ -134,7 +158,7 @@ export abstract class CreepJob {
       return;
     }
     if (this.creep.upgradeController(controller) === ERR_NOT_IN_RANGE) {
-      this.creep.moveTo(controller, { visualizePathStyle: { stroke: "#ffffff" }, reusePath: 5 });
+      this.moveToTarget(controller, "#ffffff", 3);
     }
   }
 }
