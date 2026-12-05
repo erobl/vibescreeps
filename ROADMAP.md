@@ -85,33 +85,36 @@ Goal: Transition from slow mobile workers to an efficient container-mining econo
 ### Phase 3: RCL 4–5 — Storage, Scaling & Automation
 Goal: Stabilize economy with `StructureStorage`, reduce manual flag/site placement, and optimize CPU.
 
-- [ ] **Storage-centric logistics (RCL 4)**:
-  - Haulers dump excess energy into `room.storage`.
-  - Builders and Upgraders withdraw from `room.storage` (or a controller container/link).
-  - Scale upgrader count dynamically based on stored energy (e.g., ramp up when `storage.store[RESOURCE_ENERGY] > 50_000`, throttle down in `lowEnergyMode`).
+- [ ] **Storage-Based Creep Scaling & Zero-Walk Upgrading (High Impact — cuts RCL 8 ~85d → ~46d in sim)**:
+  - Scale `Upgrader` and `Builder` body sizes (not just counts) based on `room.storage.store[RESOURCE_ENERGY]`:
+    - Low storage (`< 20,000`): throttle to 1 small upgrader (6 parts max).
+    - Healthy storage (`50,000 – 200,000`): spawn `WORK`-heavy upgraders (`8–12 WORK`) and larger builders (up to 24 parts).
+    - Overflowing storage (`> 250,000`): spawn up to 4 heavy upgraders (`15 WORK` cap at RCL 8) and pause remote harvesting if storage > `750,000`.
+  - Update `Upgrader` to prefer withdrawing from the controller container / controller link (within range 3 of controller) so upgraders spend 0 ticks walking.
 - [ ] **Link network (RCL 5+)**:
   - Place links next to sources, storage, and controller; transfer energy via links to cut hauler CPU and carry-part costs.
-- [ ] **Automated Construction / Room Planning**:
-  - Start simple: auto-place source containers (adjacent to each source), controller container, and roads between spawn/sources/controller.
-  - Later: bunker or stamp-based layout planner for extensions, towers, storage, labs, and walls/ramparts.
+- [x] **Automated Construction / Room Planning (v1)**:
+  - Implemented `RoomPlanner` to auto-place source containers, checkerboard extensions, towers, controller container, storage, and core roads.
+  - [ ] Later: perimeter walls/ramparts planner (before Respawn Zone opens Jan 11, 2027) and RCL 6+ labs/terminal/extractor placement.
 - [ ] **CPU & Pathing Optimization**:
-  - Cache paths (`reusePath`) or adopt a movement wrapper (e.g., stuck detection + creep swapping).
-  - Avoid running expensive `room.find()` calls every tick inside every creep — cache per-tick room queries in `RoomManager`.
+  - [x] Added path reuse (`reusePath: 5`) + stuck-creep detection in `CreepJob.moveToTarget`.
+  - [ ] Avoid running repeated `room.find()` calls every tick inside every creep — cache per-tick room queries in `RoomManager`.
 
 ---
 
 ### Phase 4: RCL 6+ — Expansion, Remote Mining & Late Game
 Goal: Grow into a multi-room empire.
 
-- [ ] **Remote Mining**: Send `Scout`, `Reserver`, remote `Harvester`, and remote `Hauler` creeps into adjacent neutral rooms (using the `source_room` field you already added to `CreepJob`!).
+- [x] **Remote Mining (RCL 4+ Storage-gated)**: Implemented `Scout`, `Reserver`, `RemoteHarvester`, `RemoteHauler`, and remote `Defender` dispatch (auto-activates once RCL 4 + Storage are online).
 - [ ] **Multi-Room Claiming (`roomqueue`)**: Use `Memory.roomqueue` to queue new rooms to claim with a `Claimer` and bootstrap with remote `Pioneer` builders from a parent room.
 - [ ] **Minerals, Labs & Terminal (RCL 6+)**:
-  - Build `Extractor` + mineral harvester.
+  - Build `Extractor` + mineral harvester (Zynthium `Z` in `W29S22`).
   - Add `Terminal` trading/balancing between owned rooms and basic lab reactions/boosts.
 
 ---
 
 ## 3. Observability & Testing Checklist
-- [ ] **Populate `Memory.stats`**: Record `Game.cpu.getUsed()`, `Game.cpu.bucket`, GCL, room RCL/progress, energy stored, and creep counts per role (already partially initialized in `WorldManager`).
-- [ ] **Add `RoomVisual` HUD**: Draw a lightweight overlay per room showing RCL progress, energy available/capacity, active spawn progress, and creep counts by role.
-- [ ] **Expand Unit Tests (`test/unit/`)**: Add tests for `WorldManager`, `SpawnManager` (especially 0-creep recovery), and creep role state transitions so refactors don't break your live colony.
+- [x] **Populate `Memory.stats`**: Records tick, CPU used/limit/bucket, per-room controller progress & %, and creep counts by role in `WorldManager`.
+- [x] **Add `RoomVisual` HUD**: Lightweight per-room overlay in `RoomManager` showing RCL %, energy, creep counts, and DEFCON alerts.
+- [x] **Local Status CLI (`npm run status`)**: Live terminal dashboard (`scripts/status.js`) pulling room objects, 1h economy analytics, creep roster, and `--map` 50×50 room renderer via `SCREEPS_TOKEN`.
+- [ ] **Expand Unit Tests (`test/unit/`)**: `SpawnManager.buildBody` is covered; add tests for `WorldManager`, `RoomPlanner`, and creep role state transitions.

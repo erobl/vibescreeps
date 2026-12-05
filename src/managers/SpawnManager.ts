@@ -62,7 +62,9 @@ export class SpawnManager {
         }
 
         const name = `${nextHomeRole}_${this.room.name}_${Game.time}`;
-        const sourceId = nextHomeRole === "harvester" ? this.pickLeastAssignedSource() : undefined;
+        const needsSource =
+          nextHomeRole === "harvester" || nextHomeRole === "builder" || nextHomeRole === "upgrader";
+        const sourceId = needsSource ? this.pickLeastAssignedSource() : undefined;
         const result = spawn.spawnCreep(body, name, {
           memory: {
             role: nextHomeRole,
@@ -146,7 +148,7 @@ export class SpawnManager {
     const rcl = this.room.controller ? this.room.controller.level : 1;
 
     const harvesterTarget =
-      sourceContainers.length > 0 ? Math.max(sources.length, sourceContainers.length) : Math.max(2, sources.length);
+      sourceContainers.length > 0 ? Math.max(sources.length, sourceContainers.length) : Math.max(3, sources.length);
     const haulerTarget = sourceContainers.length > 0 ? Math.max(1, sourceContainers.length) : 0;
 
     let upgraderTarget = 2;
@@ -156,7 +158,7 @@ export class SpawnManager {
       upgraderTarget = 3;
     }
 
-    const builderTarget = hasConstructionSites ? 2 : 0;
+    const builderTarget = hasConstructionSites ? (sourceContainers.length === 0 ? 4 : 2) : 0;
 
     // Spawn defenders when hostiles are present and no active tower with energy can handle them
     const hostiles = this.room.find(FIND_HOSTILE_CREEPS);
@@ -283,7 +285,6 @@ export class SpawnManager {
       const creep = Game.creeps[name];
       if (
         creep.memory.room === this.room.name &&
-        creep.memory.role === "harvester" &&
         creep.memory.sourceId &&
         (creep.ticksToLive === undefined || creep.ticksToLive >= 50)
       ) {
