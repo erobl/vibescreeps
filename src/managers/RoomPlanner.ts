@@ -1,0 +1,312 @@
+const PLAN_INTERVAL = 50;
+const MAX_CONCURRENT_SITES = 5;
+
+export class RoomPlanner {
+  private room: Room;
+
+  public constructor(room: Room) {
+    this.room = room;
+  }
+
+  public run(): void {
+    const lastPlanned = this.room.memory.lastPlannedTick;
+    if (lastPlanned !== undefined && Game.time - lastPlanned < PLAN_INTERVAL) {
+      return;
+    }
+    this.room.memory.lastPlannedTick = Game.time;
+
+    const controller = this.room.controller;
+    if (!controller || !controller.my) {
+      return;
+    }
+
+    const spawns = this.room.find(FIND_MY_SPAWNS);
+    if (spawns.length === 0) {
+      return;
+    }
+    const spawn = spawns[0];
+    const rcl = controller.level;
+
+    let activeSites = this.room.find(FIND_CONSTRUCTION_SITES).length;
+    if (activeSites >= MAX_CONCURRENT_SITES) {
+      return;
+    }
+
+    // 1. Source containers (RCL 1+)
+    activeSites = this.planSourceContainers(spawn, activeSites);
+    if (activeSites >= MAX_CONCURRENT_SITES) {
+      return;
+    }
+
+    // 2. Extensions (RCL 2+)
+    if (rcl >= 2) {
+      activeSites = this.planCheckerboardStructures(
+        spawn,
+        STRUCTURE_EXTENSION,
+        CONTROLLER_STRUCTURES[STRUCTURE_EXTENSION][rcl],
+        activeSites
+      );
+      if (activeSites >= MAX_CONCURRENT_SITES) {
+        return;
+      }
+    }
+
+    // 3. Towers (RCL 3+)
+    if (rcl >= 3) {
+      activeSites = this.planCheckerboardStructures(
+        spawn,
+        STRUCTURE_TOWER,
+        CONTROLLER_STRUCTURES[STRUCTURE_TOWER][rcl],
+        activeSites
+      );
+      if (activeSites >= MAX_CONCURRENT_SITES) {
+        return;
+      }
+    }
+
+    // 4. Controller container (RCL 2+)
+    if (rcl >= 2) {
+      activeSites = this.planControllerContainer(spawn, controller, activeSites);
+      if (activeSites >= MAX_CONCURRENT_SITES) {
+        return;
+      }
+    }
+
+    // 5. Storage (RCL 4+)
+    if (rcl >= 4) {
+      activeSites = this.planCheckerboardStructures(
+        spawn,
+        STRUCTURE_STORAGE,
+        CONTROLLER_STRUCTURES[STRUCTURE_STORAGE][rcl],
+        activeSites
+      );
+      if (activeSites >= MAX_CONCURRENT_SITES) {
+        return;
+      }
+    }
+
+    // 6. Roads from spawn to sources and controller (RCL 2+)
+    if (rcl >= 2) {
+      this.planCoreRoads(spawn, controller, activeSites);
+    }
+  }
+
+  private planSourceContainers(spawn: StructureSpawn, activeSites: number): number {
+    let sites = activeSites;
+    const sources = this.room.find(FIND_SOURCES);
+
+    for (const source of sources) {
+      if (sites >= MAX_CONCURRENT_SITES) {
+        break;
+      }
+
+      const existingContainer = source.pos.findInRange(FIND_STRUCTURES, 1, {
+        filter: s => s.structureType === STRUCTURE_CONTAINER
+      });
+      const existingSite = source.pos.findInRange(FIND_CONSTRUCTION_SITES, 1, {
+        filter: s => s.structureType === STRUCTURE_CONTAINER
+      });
+
+      if (existingContainer.length > 0 || existingSite.length > 0) {
+        continue;
+      }
+
+      const pos = this.findAdjacentTileToward(source.pos, spawn.pos);
+      if (pos && this.room.createConstructionSite(pos.x, pos.y, STRUCTURE_CONTAINER) === OK) {
+        sites += 1;
+      }
+    }
+
+    return sites;
+  }
+
+  private planControllerContainer(
+    spawn: StructureSpawn,
+    controller: StructureController,
+    activeSites: number
+  ): number {
+    if (activeSites >= MAX_CONCURRENT_SITES) {
+      return activeSites;
+    }
+
+    const existing = controller.pos.findInRange(FIND_STRUCTURES, 3, {
+      filter: s => s.structureType === STRUCTURE_CONTAINER
+    });
+    const existingSite = controller.pos.findInRange(FIND_CONSTRUCTION_SITES, 3, {
+      filter: s => s.structureType === STRUCTURE_CONTAINER
+    });
+    if (existing.length > 0 || existingSite.length > 0) {
+      return activeSites;
+    }
+
+    const path = spawn.pos.findPathTo(controller.pos, { ignoreCreeps: true, range: 2 });
+    if (path.length > 0) {
+      const targetStep = path[path.length - 1];
+      if (this.isBuildableTile(targetStep.x, targetStep.y, false)) {
+        if (this.room.createConstructionSite(targetStep.x, targetStep.y, STRUCTURE_CONTAINER) === OK) {
+          return activeSites + 1;
+        }
+      }
+    }
+
+    return activeSites;
+  }
+
+  private planCheckerboardStructures(
+    spawn: StructureSpawn,
+    structureType: BuildableStructureConstant,
+    maxAllowed: number,
+    activeSites: number
+  ): number {
+    let sites = activeSites;
+    const existingCount =
+      this.room.find(FIND_MY_STRUCTURES, { filter: s => s.structureType === structureType }).length +
+      this.room.find(FIND_CONSTRUCTION_SITES, { filter: s => s.structureType === structureType }).length;
+
+    let remaining = maxAllowed - existingCount;
+    if (remaining <= 0) {
+      return sites;
+    }
+
+    const terrain = this.room.getTerrain();
+    const sources = this.room.find(FIND_SOURCES);
+    const controller = this.room.controller;
+
+    for (let radius = 2; radius <= 10 && remaining > 0 && sites < MAX_CONCURRENT_SITES; radius++) {
+      for (let dx = -radius; dx <= radius && remaining > 0 && sites < MAX_CONCURRENT_SITES; dx++) {
+        for (let dy = -radius; dy <= radius && remaining > 0 && sites < MAX_CONCURRENT_SITES; dy++) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) !== radius) {
+            continue;
+          }
+          // Checkerboard pattern guarantees walkable corridors between every structure
+          if ((dx + dy) % 2 !== 0) {
+            continue;
+          }
+
+          const x = spawn.pos.x + dx;
+          const y = spawn.pos.y + dy;
+          if (x <= 2 || x >= 47 || y <= 2 || y >= 47) {
+            continue;
+          }
+          if (terrain.get(x, y) === TERRAIN_MASK_WALL) {
+            continue;
+          }
+          if (!this.isBuildableTile(x, y, true)) {
+            continue;
+          }
+          if (sources.some(s => s.pos.inRangeTo(x, y, 2))) {
+            continue;
+          }
+          if (controller && controller.pos.inRangeTo(x, y, 2)) {
+            continue;
+          }
+
+          if (this.room.createConstructionSite(x, y, structureType) === OK) {
+            remaining -= 1;
+            sites += 1;
+          }
+        }
+      }
+    }
+
+    return sites;
+  }
+
+  private planCoreRoads(spawn: StructureSpawn, controller: StructureController, activeSites: number): number {
+    let sites = activeSites;
+    const targets: RoomPosition[] = this.room.find(FIND_SOURCES).map(s => s.pos);
+    targets.push(controller.pos);
+
+    for (const target of targets) {
+      if (sites >= MAX_CONCURRENT_SITES) {
+        break;
+      }
+
+      const path = spawn.pos.findPathTo(target, { ignoreCreeps: true, range: 1 });
+      for (const step of path) {
+        if (sites >= MAX_CONCURRENT_SITES) {
+          break;
+        }
+        if (step.x === spawn.pos.x && step.y === spawn.pos.y) {
+          continue;
+        }
+        if (step.x <= 1 || step.x >= 48 || step.y <= 1 || step.y >= 48) {
+          continue;
+        }
+
+        const existing = this.room.lookForAt(LOOK_STRUCTURES, step.x, step.y);
+        const existingSite = this.room.lookForAt(LOOK_CONSTRUCTION_SITES, step.x, step.y);
+        if (existing.length > 0 || existingSite.length > 0) {
+          continue;
+        }
+
+        if (this.room.createConstructionSite(step.x, step.y, STRUCTURE_ROAD) === OK) {
+          sites += 1;
+        }
+      }
+    }
+
+    return sites;
+  }
+
+  private findAdjacentTileToward(origin: RoomPosition, toward: RoomPosition): RoomPosition | null {
+    const path = toward.findPathTo(origin, { ignoreCreeps: true, range: 1 });
+    if (path.length > 0) {
+      const last = path[path.length - 1];
+      if (this.isBuildableTile(last.x, last.y, false)) {
+        return new RoomPosition(last.x, last.y, this.room.name);
+      }
+    }
+
+    const terrain = this.room.getTerrain();
+    let bestPos: RoomPosition | null = null;
+    let bestRange = Number.MAX_SAFE_INTEGER;
+
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dy = -1; dy <= 1; dy++) {
+        if (dx === 0 && dy === 0) {
+          continue;
+        }
+        const x = origin.x + dx;
+        const y = origin.y + dy;
+        if (x <= 1 || x >= 48 || y <= 1 || y >= 48) {
+          continue;
+        }
+        if (terrain.get(x, y) === TERRAIN_MASK_WALL) {
+          continue;
+        }
+        if (!this.isBuildableTile(x, y, false)) {
+          continue;
+        }
+        const dist = toward.getRangeTo(x, y);
+        if (dist < bestRange) {
+          bestRange = dist;
+          bestPos = new RoomPosition(x, y, this.room.name);
+        }
+      }
+    }
+
+    return bestPos;
+  }
+
+  private isBuildableTile(x: number, y: number, disallowRoad: boolean): boolean {
+    const terrain = this.room.getTerrain();
+    if (terrain.get(x, y) === TERRAIN_MASK_WALL) {
+      return false;
+    }
+
+    const structures = this.room.lookForAt(LOOK_STRUCTURES, x, y);
+    for (const s of structures) {
+      if (disallowRoad || s.structureType !== STRUCTURE_ROAD) {
+        return false;
+      }
+    }
+
+    const sites = this.room.lookForAt(LOOK_CONSTRUCTION_SITES, x, y);
+    if (sites.length > 0) {
+      return false;
+    }
+
+    return true;
+  }
+}

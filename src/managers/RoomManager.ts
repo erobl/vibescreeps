@@ -1,19 +1,23 @@
 import { RoleTargets, SpawnManager } from "managers/SpawnManager";
+import { RoomPlanner } from "managers/RoomPlanner";
 
 const WALL_REPAIR_CAP = 50000;
 
 export class RoomManager {
   private room: Room;
   private spawnManager: SpawnManager;
+  private roomPlanner: RoomPlanner;
 
   public constructor(room: Room) {
     this.room = room;
     this.spawnManager = new SpawnManager(room);
+    this.roomPlanner = new RoomPlanner(room);
   }
 
   public run(): void {
     this.initMemory();
     this.updateRoomState();
+    this.roomPlanner.run();
     this.runTowers();
     this.spawnManager.run();
     this.drawHud();

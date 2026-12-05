@@ -29,6 +29,7 @@ declare global {
     lowEnergyMode: boolean;
     energyLevel: number;
     energyThreshold: number;
+    lastPlannedTick?: number;
   }
 
   // Syntax for adding properties to `global` (ex "global.log")
