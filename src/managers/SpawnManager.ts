@@ -159,16 +159,26 @@ export class SpawnManager {
     const hasConstructionSites = cache.constructionSites.length > 0;
     const rcl = this.room.controller ? this.room.controller.level : 1;
 
-    const harvesterTarget =
-      sourceContainers.length > 0 ? Math.max(sources.length, sourceContainers.length) : Math.max(3, sources.length);
-    const haulerTarget = sourceContainers.length > 0 ? Math.max(1, sourceContainers.length) : 0;
-
     const totalDroppedEnergy = cache.droppedEnergy.reduce((sum, r) => sum + r.amount, 0);
     const controller = this.room.controller;
-    const ctrlContainerFull =
-      controller !== undefined &&
-      cache.containers.some(c => c.store[RESOURCE_ENERGY] >= 1500 && c.pos.inRangeTo(controller.pos, 3));
+    const ctrlContainer =
+      controller !== undefined ? cache.containers.find(c => c.pos.inRangeTo(controller.pos, 3)) : undefined;
+    const ctrlContainerFull = ctrlContainer !== undefined && ctrlContainer.store[RESOURCE_ENERGY] >= 1500;
     const storageEnergy = this.room.storage ? this.room.storage.store[RESOURCE_ENERGY] : 0;
+
+    const harvesterTarget =
+      sourceContainers.length > 0 ? Math.max(sources.length, sourceContainers.length) : Math.max(3, sources.length);
+
+    let haulerTarget = sourceContainers.length > 0 ? Math.max(1, sourceContainers.length) : 0;
+    if (haulerTarget > 0) {
+      const fullSourceContainers = sourceContainers.filter(c => c.store[RESOURCE_ENERGY] >= 1600).length;
+      const ctrlStarved = ctrlContainer !== undefined && ctrlContainer.store[RESOURCE_ENERGY] < 500;
+      if (totalDroppedEnergy > 3000 || (fullSourceContainers >= sourceContainers.length && totalDroppedEnergy > 1500)) {
+        haulerTarget = sourceContainers.length + 2;
+      } else if (totalDroppedEnergy > 800 || fullSourceContainers >= sourceContainers.length || (ctrlStarved && fullSourceContainers > 0)) {
+        haulerTarget = sourceContainers.length + 1;
+      }
+    }
 
     let upgraderTarget = 2;
     if (rcl === 1 || rcl === 8) {

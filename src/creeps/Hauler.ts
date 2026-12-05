@@ -16,6 +16,21 @@ export class Hauler extends CreepJob {
       return;
     }
 
+    const cache = RoomCache.get(this.creep.room);
+    const sourceContainerIds = new Set(cache.sourceContainers.map(c => c.id));
+    const sinkContainers = cache.containers.filter(
+      c => !sourceContainerIds.has(c.id) && c.store.getFreeCapacity(RESOURCE_ENERGY) > 0
+    );
+
+    // Keep controller/sink containers stocked so upgraders stay parked at the controller instead of walking through Spawn
+    const hungrySink = sinkContainers.find(c => c.store[RESOURCE_ENERGY] < 1500);
+    if (hungrySink) {
+      if (this.creep.transfer(hungrySink, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {
+        this.moveToTarget(hungrySink, "#ffffff");
+      }
+      return;
+    }
+
     if (this.creep.room.storage && this.creep.room.storage.store.getFreeCapacity(RESOURCE_ENERGY) > 0) {
       if (this.creep.transfer(this.creep.room.storage, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {
         this.moveToTarget(this.creep.room.storage, "#ffffff");
@@ -23,11 +38,6 @@ export class Hauler extends CreepJob {
       return;
     }
 
-    const cache = RoomCache.get(this.creep.room);
-    const sourceContainerIds = new Set(cache.sourceContainers.map(c => c.id));
-    const sinkContainers = cache.containers.filter(
-      c => !sourceContainerIds.has(c.id) && c.store.getFreeCapacity(RESOURCE_ENERGY) > 0
-    );
     if (sinkContainers.length > 0) {
       const sinkContainer = this.creep.pos.findClosestByRange(sinkContainers);
       if (sinkContainer && this.creep.transfer(sinkContainer, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {

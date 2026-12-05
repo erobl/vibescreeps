@@ -40,11 +40,11 @@ export abstract class CreepJob {
     }
 
     const stuckTicks = this.creep.memory.stuckTicks ?? 0;
-    const shouldRepath = stuckTicks >= 2 && stuckTicks % 3 === 2;
+    const shouldRepath = stuckTicks >= 1 && stuckTicks % 2 === 1;
     this.creep.moveTo(target, {
       ignoreCreeps: !shouldRepath,
       range,
-      reusePath: shouldRepath ? 0 : 15
+      reusePath: shouldRepath ? 0 : 12
     });
   }
 
