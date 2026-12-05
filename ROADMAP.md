@@ -85,12 +85,12 @@ Goal: Transition from slow mobile workers to an efficient container-mining econo
 ### Phase 3: RCL 4–5 — Storage, Scaling & Automation
 Goal: Stabilize economy with `StructureStorage`, reduce manual flag/site placement, and optimize CPU.
 
-- [ ] **Storage-Based Creep Scaling & Zero-Walk Upgrading (High Impact — cuts RCL 8 ~85d → ~46d in sim)**:
+- [x] **Storage-Based Creep Scaling & Zero-Walk Upgrading (High Impact — cuts RCL 8 ~85d → ~46d in sim)**:
   - Scale `Upgrader` and `Builder` body sizes (not just counts) based on `room.storage.store[RESOURCE_ENERGY]`:
     - Low storage (`< 20,000`): throttle to 1 small upgrader (6 parts max).
     - Healthy storage (`50,000 – 200,000`): spawn `WORK`-heavy upgraders (`8–12 WORK`) and larger builders (up to 24 parts).
     - Overflowing storage (`> 250,000`): spawn up to 4 heavy upgraders (`15 WORK` cap at RCL 8) and pause remote harvesting if storage > `750,000`.
-  - Update `Upgrader` to prefer withdrawing from the controller container / controller link (within range 3 of controller) so upgraders spend 0 ticks walking.
+  - Updated `Upgrader` to prefer withdrawing from the controller container (within range 3 of controller) so upgraders spend 0 ticks walking.
 - [ ] **Link network (RCL 5+)**:
   - Place links next to sources, storage, and controller; transfer energy via links to cut hauler CPU and carry-part costs.
 - [x] **Automated Construction / Room Planning (v1)**:

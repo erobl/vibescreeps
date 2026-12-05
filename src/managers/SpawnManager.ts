@@ -9,6 +9,13 @@ export interface RoleTargets {
   defender: number;
 }
 
+export interface BodyBuildOptions {
+  isStaticHarvester?: boolean;
+  hasStorage?: boolean;
+  storageEnergy?: number;
+  rcl?: number;
+}
+
 interface RemoteSpawnOrder {
   role: CreepRole;
   targetRoom?: string;
@@ -57,7 +64,12 @@ export class SpawnManager {
 
         const isStaticHarvester =
           nextHomeRole === "harvester" && !isEmergency && targets.hauler > 0 && counts.hauler > 0;
-        const body = SpawnManager.buildBody(nextHomeRole, budget, isStaticHarvester);
+        const body = SpawnManager.buildBody(nextHomeRole, budget, {
+          hasStorage: this.room.storage !== undefined,
+          isStaticHarvester,
+          rcl: this.room.controller ? this.room.controller.level : 1,
+          storageEnergy: this.room.storage ? this.room.storage.store[RESOURCE_ENERGY] : 0
+        });
         if (body.length === 0) {
           break;
         }
@@ -161,6 +173,8 @@ export class SpawnManager {
     let upgraderTarget = 2;
     if (rcl === 1 || rcl === 8) {
       upgraderTarget = 1;
+    } else if (this.room.storage && storageEnergy < 20000 && totalDroppedEnergy <= 2000) {
+      upgraderTarget = 1;
     } else if (totalDroppedEnergy > 2000 || storageEnergy > 150000) {
       upgraderTarget = 4;
     } else if (ctrlContainerFull || storageEnergy > 50000) {
@@ -209,8 +223,11 @@ export class SpawnManager {
 
   private pickNextRemoteOrder(): RemoteSpawnOrder | null {
     const rcl = this.room.controller ? this.room.controller.level : 0;
-    // Gate remote mining until RCL 4 + Storage are built and home room is safe
+    // Gate remote mining until RCL 4 + Storage are built, home room is safe, and storage isn't nearly full
     if (rcl < 4 || !this.room.storage || this.room.memory.defcon > 0) {
+      return null;
+    }
+    if (this.room.storage.store[RESOURCE_ENERGY] > 750000) {
       return null;
     }
 
@@ -323,7 +340,17 @@ export class SpawnManager {
     return bestSource;
   }
 
-  public static buildBody(role: CreepRole, energyBudget: number, isStaticHarvester = false): BodyPartConstant[] {
+  public static buildBody(
+    role: CreepRole,
+    energyBudget: number,
+    options: boolean | BodyBuildOptions = false
+  ): BodyPartConstant[] {
+    const opts: BodyBuildOptions = typeof options === "boolean" ? { isStaticHarvester: options } : options;
+    const isStaticHarvester = opts.isStaticHarvester ?? false;
+    const hasStorage = opts.hasStorage ?? false;
+    const storageEnergy = opts.storageEnergy ?? 0;
+    const rcl = opts.rcl ?? 1;
+
     if (role === "scout") {
       return energyBudget >= 50 ? [MOVE] : [];
     }
@@ -414,26 +441,54 @@ export class SpawnManager {
     }
 
     if (role === "hauler" || role === "remoteHauler") {
-      const maxParts = role === "remoteHauler" ? 20 : 16;
-      while (remaining >= 100 && body.length + 2 <= maxParts) {
+      const haulerMaxParts = role === "remoteHauler" ? 20 : 16;
+      while (remaining >= 100 && body.length + 2 <= haulerMaxParts) {
         body.push(CARRY, MOVE);
         remaining -= 100;
       }
       return body;
     }
 
-    // General worker (mobile harvester, upgrader, builder): repeat [WORK, CARRY, MOVE] (200 energy each), capped at 15 parts
-    while (remaining >= 200 && body.length + 3 <= 15) {
+    // Storage-scaled WORK-heavy upgraders (sit next to controller container/link, so 2 WORK : 1 MOVE is optimal)
+    if (role === "upgrader" && storageEnergy >= 50000 && remaining >= 800) {
+      const maxWork = rcl === 8 ? 15 : storageEnergy > 200000 ? 15 : storageEnergy > 100000 ? 12 : 8;
+      body.push(CARRY, CARRY, MOVE, MOVE);
+      remaining -= 200;
+      let workCount = 0;
+
+      while (remaining >= 150 && workCount < maxWork && body.length + 2 <= 40) {
+        body.push(WORK, MOVE);
+        remaining -= 150;
+        workCount += 1;
+        if (workCount < maxWork && remaining >= 100 && body.length + 1 <= 40) {
+          body.push(WORK);
+          remaining -= 100;
+          workCount += 1;
+        }
+      }
+      return body;
+    }
+
+    // Dynamic worker part cap based on storage state
+    let maxParts = 15;
+    if (role === "upgrader" && hasStorage && storageEnergy < 20000) {
+      maxParts = 6;
+    } else if (role === "builder" && storageEnergy >= 50000) {
+      maxParts = 24;
+    }
+
+    // General worker (mobile harvester, upgrader, builder): repeat [WORK, CARRY, MOVE] (200 energy each)
+    while (remaining >= 200 && body.length + 3 <= maxParts) {
       body.push(WORK, CARRY, MOVE);
       remaining -= 200;
     }
 
     // Spend leftover 100 energy on an extra WORK part (2x harvest/build/upgrade speed) and 50 on MOVE
-    if (remaining >= 100 && body.length + 1 <= 15) {
+    if (remaining >= 100 && body.length + 1 <= maxParts) {
       body.push(WORK);
       remaining -= 100;
     }
-    if (remaining >= 50 && body.length + 1 <= 15) {
+    if (remaining >= 50 && body.length + 1 <= maxParts) {
       body.push(MOVE);
     }
 

@@ -77,4 +77,23 @@ describe("SpawnManager.buildBody", () => {
     ]);
     assert.equal(SpawnManager.buildBody("remoteHauler", 1300).length, 20);
   });
+
+  it("scales upgrader and builder bodies based on storage energy", () => {
+    // Low storage (<20k): throttles upgrader to 6 parts
+    const lowUpg = SpawnManager.buildBody("upgrader", 1300, { hasStorage: true, storageEnergy: 10000, rcl: 4 });
+    assert.equal(lowUpg.length, 6);
+
+    // High storage (>100k) at RCL 5 (1800e): spawns WORK-heavy upgrader (up to 12 WORK)
+    const heavyUpg = SpawnManager.buildBody("upgrader", 1800, { hasStorage: true, storageEnergy: 150000, rcl: 5 });
+    const workParts = heavyUpg.filter(p => p === "work").length;
+    assert.equal(workParts, 12);
+
+    // Overflowing storage (>200k) at RCL 6 (2300e): scales up to 15 WORK
+    const maxUpg = SpawnManager.buildBody("upgrader", 2300, { hasStorage: true, storageEnergy: 250000, rcl: 6 });
+    assert.equal(maxUpg.filter(p => p === "work").length, 15);
+
+    // Builder scales up to 24 parts when storage >= 50k
+    const bigBuilder = SpawnManager.buildBody("builder", 1800, { hasStorage: true, storageEnergy: 80000, rcl: 5 });
+    assert.equal(bigBuilder.length, 24);
+  });
 });
