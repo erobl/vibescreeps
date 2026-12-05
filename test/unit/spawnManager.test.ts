@@ -92,6 +92,11 @@ describe("SpawnManager.buildBody", () => {
     const maxUpg = SpawnManager.buildBody("upgrader", 2300, { hasStorage: true, storageEnergy: 250000, rcl: 6 });
     assert.equal(maxUpg.filter(p => p === "work").length, 15);
 
+    // RCL 3 (800e) with controller container: spawns 6 WORK, 2 CARRY, 2 MOVE
+    const rcl3Upg = SpawnManager.buildBody("upgrader", 800, { hasCtrlContainer: true, rcl: 3 });
+    assert.equal(rcl3Upg.filter(p => p === "work").length, 6);
+    assert.equal(rcl3Upg.length, 10);
+
     // Builder scales up to 24 parts when storage >= 50k
     const bigBuilder = SpawnManager.buildBody("builder", 1800, { hasStorage: true, storageEnergy: 80000, rcl: 5 });
     assert.equal(bigBuilder.length, 24);

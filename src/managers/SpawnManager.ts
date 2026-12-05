@@ -12,6 +12,7 @@ export interface RoleTargets {
 export interface BodyBuildOptions {
   isStaticHarvester?: boolean;
   hasStorage?: boolean;
+  hasCtrlContainer?: boolean;
   storageEnergy?: number;
   rcl?: number;
 }
@@ -32,13 +33,17 @@ export class SpawnManager {
   }
 
   public run(): void {
-    const spawns = RoomCache.get(this.room).spawns;
+    const cache = RoomCache.get(this.room);
+    const spawns = cache.spawns;
     if (spawns.length === 0) {
       return;
     }
 
     const counts = this.getRoleCounts(true);
     const targets = this.getRoleTargets();
+    const controller = this.room.controller;
+    const hasCtrlContainer =
+      controller !== undefined && cache.containers.some(c => c.pos.inRangeTo(controller.pos, 3));
 
     for (const spawn of spawns) {
       if (spawn.spawning) {
@@ -65,9 +70,10 @@ export class SpawnManager {
         const isStaticHarvester =
           nextHomeRole === "harvester" && !isEmergency && targets.hauler > 0 && counts.hauler > 0;
         const body = SpawnManager.buildBody(nextHomeRole, budget, {
+          hasCtrlContainer,
           hasStorage: this.room.storage !== undefined,
           isStaticHarvester,
-          rcl: this.room.controller ? this.room.controller.level : 1,
+          rcl: controller ? controller.level : 1,
           storageEnergy: this.room.storage ? this.room.storage.store[RESOURCE_ENERGY] : 0
         });
         if (body.length === 0) {
@@ -180,11 +186,14 @@ export class SpawnManager {
       }
     }
 
+    const hasHeavyUpgraders = ctrlContainer !== undefined && this.room.energyCapacityAvailable >= 750;
     let upgraderTarget = 2;
     if (rcl === 1 || rcl === 8) {
       upgraderTarget = 1;
     } else if (this.room.storage && storageEnergy < 20000 && totalDroppedEnergy <= 2000) {
       upgraderTarget = 1;
+    } else if (hasHeavyUpgraders) {
+      upgraderTarget = totalDroppedEnergy > 4000 || storageEnergy > 200000 ? 4 : 3;
     } else if (totalDroppedEnergy > 2000 || storageEnergy > 150000) {
       upgraderTarget = 4;
     } else if (ctrlContainerFull || storageEnergy > 50000) {
@@ -358,6 +367,7 @@ export class SpawnManager {
     const opts: BodyBuildOptions = typeof options === "boolean" ? { isStaticHarvester: options } : options;
     const isStaticHarvester = opts.isStaticHarvester ?? false;
     const hasStorage = opts.hasStorage ?? false;
+    const hasCtrlContainer = opts.hasCtrlContainer ?? false;
     const storageEnergy = opts.storageEnergy ?? 0;
     const rcl = opts.rcl ?? 1;
 
@@ -459,12 +469,27 @@ export class SpawnManager {
       return body;
     }
 
-    // Storage-scaled WORK-heavy upgraders (sit next to controller container/link, so 2 WORK : 1 MOVE is optimal)
-    if (role === "upgrader" && storageEnergy >= 50000 && remaining >= 800) {
-      const maxWork = rcl === 8 ? 15 : storageEnergy > 200000 ? 15 : storageEnergy > 100000 ? 12 : 8;
+    // WORK-heavy stationary upgraders (parked next to controller container/link)
+    const lowStorage = hasStorage && storageEnergy < 20000;
+    if (role === "upgrader" && !lowStorage && (storageEnergy >= 50000 || hasCtrlContainer) && remaining >= 600) {
+      const maxWork =
+        rcl === 8 ? 15 : storageEnergy > 200000 ? 15 : storageEnergy > 100000 ? 12 : storageEnergy >= 50000 ? 8 : 6;
       body.push(CARRY, CARRY, MOVE, MOVE);
       remaining -= 200;
       let workCount = 0;
+
+      if (storageEnergy < 50000) {
+        // Stationary RCL 2-3 controller-container upgrader (e.g. 6 WORK, 2 CARRY, 2 MOVE = 800e)
+        while (remaining >= 100 && workCount < maxWork && body.length + 1 <= 40) {
+          body.push(WORK);
+          remaining -= 100;
+          workCount += 1;
+        }
+        if (remaining >= 50 && body.length + 1 <= 40) {
+          body.push(MOVE);
+        }
+        return body;
+      }
 
       while (remaining >= 150 && workCount < maxWork && body.length + 2 <= 40) {
         body.push(WORK, MOVE);
