@@ -168,7 +168,10 @@ export class SpawnManager {
     }
 
     const needsPreTowerRepair =
-      cache.towers.length === 0 && cache.containers.some(c => c.hits < c.hitsMax * 0.6);
+      cache.towers.length === 0 &&
+      cache.structures.some(
+        s => s.structureType !== STRUCTURE_WALL && s.structureType !== STRUCTURE_RAMPART && s.hits < s.hitsMax * 0.65
+      );
     const builderTarget = hasConstructionSites
       ? sourceContainers.length === 0
         ? 4

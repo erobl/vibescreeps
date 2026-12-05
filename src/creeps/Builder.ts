@@ -25,10 +25,14 @@ export class Builder extends CreepJob {
       return;
     }
 
-    // Fallback 1: repair damaged non-wall structures (containers, roads, etc.)
-    const damaged = cache.structures.filter(
-      s => s.structureType !== STRUCTURE_WALL && s.structureType !== STRUCTURE_RAMPART && s.hits < s.hitsMax * 0.8
-    );
+    // Fallback 1: repair damaged non-wall structures (prioritizing containers, then roads/other structures below 90% HP)
+    const damagedContainers = cache.containers.filter(c => c.hits < c.hitsMax * 0.85);
+    const damaged =
+      damagedContainers.length > 0
+        ? damagedContainers
+        : cache.structures.filter(
+            s => s.structureType !== STRUCTURE_WALL && s.structureType !== STRUCTURE_RAMPART && s.hits < s.hitsMax * 0.9
+          );
     if (damaged.length > 0) {
       const repairTarget = this.creep.pos.findClosestByRange(damaged);
       if (repairTarget) {
