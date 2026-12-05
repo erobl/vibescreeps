@@ -1,4 +1,5 @@
 import { ErrorMapper } from "utils/ErrorMapper";
+import { CreepManager } from "managers/CreepManager";
 
 declare global {
   /*
@@ -13,12 +14,26 @@ declare global {
   interface Memory {
     uuid: number;
     log: any;
+    defcon: number;
+    roomqueue: number[];
+    stats: any;
   }
 
   interface CreepMemory {
     role: string;
     room: string;
     working: boolean;
+    source_room: string;
+  }
+
+  interface RoomMemory {
+    defcon: number;
+    roomqueue: number[];
+    creepAllocation: any;
+    containerSource: any;
+    lowEnergyMode: boolean;
+    energyLevel: number;
+    energyThreshold: number;
   }
 
 }
