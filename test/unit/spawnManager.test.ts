@@ -20,8 +20,9 @@ describe("SpawnManager.buildBody", () => {
     assert.deepEqual(SpawnManager.buildBody("harvester", 200), ["work", "carry", "move"]);
   });
 
-  it("uses leftover 100 energy at 300 RCL 1 capacity", () => {
-    assert.deepEqual(SpawnManager.buildBody("upgrader", 300), ["work", "carry", "move", "carry", "move"]);
+  it("uses leftover 100 energy for WORK at 300 capacity and MOVE at 350", () => {
+    assert.deepEqual(SpawnManager.buildBody("upgrader", 300), ["work", "carry", "move", "work"]);
+    assert.deepEqual(SpawnManager.buildBody("upgrader", 350), ["work", "carry", "move", "work", "move"]);
   });
 
   it("scales static harvester up to 5 WORK parts + 2 MOVE", () => {

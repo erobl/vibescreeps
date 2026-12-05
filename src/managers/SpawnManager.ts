@@ -411,9 +411,13 @@ export class SpawnManager {
       remaining -= 200;
     }
 
-    // Use leftover 100 energy for an extra CARRY + MOVE if available
-    if (remaining >= 100 && body.length + 2 <= 15) {
-      body.push(CARRY, MOVE);
+    // Spend leftover 100 energy on an extra WORK part (2x harvest/build/upgrade speed) and 50 on MOVE
+    if (remaining >= 100 && body.length + 1 <= 15) {
+      body.push(WORK);
+      remaining -= 100;
+    }
+    if (remaining >= 50 && body.length + 1 <= 15) {
+      body.push(MOVE);
     }
 
     return body;

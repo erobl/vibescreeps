@@ -41,9 +41,17 @@ export class Builder extends CreepJob {
       return null;
     }
 
+    const extensionCount = this.creep.room.find(FIND_MY_STRUCTURES, {
+      filter: s => s.structureType === STRUCTURE_EXTENSION
+    }).length;
+    const containerCount = this.creep.room.find(FIND_STRUCTURES, {
+      filter: s => s.structureType === STRUCTURE_CONTAINER
+    }).length;
+    const rushContainer = extensionCount >= 2 && containerCount === 0;
+
     sites.sort((a, b) => {
-      const prioA = this.getSitePriority(a.structureType);
-      const prioB = this.getSitePriority(b.structureType);
+      const prioA = this.getSitePriority(a.structureType, rushContainer);
+      const prioB = this.getSitePriority(b.structureType, rushContainer);
       if (prioA !== prioB) {
         return prioA - prioB;
       }
@@ -53,14 +61,14 @@ export class Builder extends CreepJob {
     return sites[0];
   }
 
-  private getSitePriority(structureType: BuildableStructureConstant): number {
+  private getSitePriority(structureType: BuildableStructureConstant, rushContainer: boolean): number {
     switch (structureType) {
       case STRUCTURE_SPAWN:
         return 1;
-      case STRUCTURE_EXTENSION:
-        return 2;
       case STRUCTURE_CONTAINER:
-        return 3;
+        return rushContainer ? 2 : 3;
+      case STRUCTURE_EXTENSION:
+        return rushContainer ? 3 : 2;
       case STRUCTURE_TOWER:
         return 4;
       case STRUCTURE_STORAGE:
