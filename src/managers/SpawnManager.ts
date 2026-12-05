@@ -151,14 +151,31 @@ export class SpawnManager {
       sourceContainers.length > 0 ? Math.max(sources.length, sourceContainers.length) : Math.max(3, sources.length);
     const haulerTarget = sourceContainers.length > 0 ? Math.max(1, sourceContainers.length) : 0;
 
+    const totalDroppedEnergy = cache.droppedEnergy.reduce((sum, r) => sum + r.amount, 0);
+    const controller = this.room.controller;
+    const ctrlContainerFull =
+      controller !== undefined &&
+      cache.containers.some(c => c.store[RESOURCE_ENERGY] >= 1500 && c.pos.inRangeTo(controller.pos, 3));
+    const storageEnergy = this.room.storage ? this.room.storage.store[RESOURCE_ENERGY] : 0;
+
     let upgraderTarget = 2;
-    if (rcl === 1) {
+    if (rcl === 1 || rcl === 8) {
       upgraderTarget = 1;
-    } else if (this.room.storage && this.room.storage.store[RESOURCE_ENERGY] > 50000) {
+    } else if (totalDroppedEnergy > 2000 || storageEnergy > 150000) {
+      upgraderTarget = 4;
+    } else if (ctrlContainerFull || storageEnergy > 50000) {
       upgraderTarget = 3;
     }
 
-    const builderTarget = hasConstructionSites ? (sourceContainers.length === 0 ? 4 : 2) : 0;
+    const needsPreTowerRepair =
+      cache.towers.length === 0 && cache.containers.some(c => c.hits < c.hitsMax * 0.6);
+    const builderTarget = hasConstructionSites
+      ? sourceContainers.length === 0
+        ? 4
+        : 2
+      : needsPreTowerRepair
+        ? 1
+        : 0;
 
     // Spawn defenders when hostiles are present and no active tower with energy can handle them
     const activeTowers = cache.towers.filter(s => s.store[RESOURCE_ENERGY] >= 10);
