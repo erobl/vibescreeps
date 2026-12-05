@@ -1,4 +1,5 @@
 import { CreepRole } from "creeps/CreepJob";
+import { RoomCache } from "utils/RoomCache";
 
 export interface RoleTargets {
   harvester: number;
@@ -24,7 +25,7 @@ export class SpawnManager {
   }
 
   public run(): void {
-    const spawns = this.room.find(FIND_MY_SPAWNS);
+    const spawns = RoomCache.get(this.room).spawns;
     if (spawns.length === 0) {
       return;
     }
@@ -140,11 +141,10 @@ export class SpawnManager {
   }
 
   public getRoleTargets(): RoleTargets {
-    const sources = this.room.find(FIND_SOURCES);
-    const sourceContainers = this.room.find(FIND_STRUCTURES, {
-      filter: s => s.structureType === STRUCTURE_CONTAINER && s.pos.findInRange(FIND_SOURCES, 1).length > 0
-    });
-    const hasConstructionSites = this.room.find(FIND_CONSTRUCTION_SITES).length > 0;
+    const cache = RoomCache.get(this.room);
+    const sources = cache.sources;
+    const sourceContainers = cache.sourceContainers;
+    const hasConstructionSites = cache.constructionSites.length > 0;
     const rcl = this.room.controller ? this.room.controller.level : 1;
 
     const harvesterTarget =
@@ -161,11 +161,8 @@ export class SpawnManager {
     const builderTarget = hasConstructionSites ? (sourceContainers.length === 0 ? 4 : 2) : 0;
 
     // Spawn defenders when hostiles are present and no active tower with energy can handle them
-    const hostiles = this.room.find(FIND_HOSTILE_CREEPS);
-    const activeTowers = this.room.find<StructureTower>(FIND_MY_STRUCTURES, {
-      filter: (s): s is StructureTower => s.structureType === STRUCTURE_TOWER && s.store[RESOURCE_ENERGY] >= 10
-    });
-    const defenderTarget = hostiles.length > 0 && activeTowers.length === 0 ? Math.min(2, hostiles.length) : 0;
+    const activeTowers = cache.towers.filter(s => s.store[RESOURCE_ENERGY] >= 10);
+    const defenderTarget = cache.hostiles.length > 0 && activeTowers.length === 0 ? Math.min(2, cache.hostiles.length) : 0;
 
     return {
       builder: builderTarget,

@@ -1,4 +1,5 @@
 import { CreepJob } from "creeps/CreepJob";
+import { RoomCache } from "utils/RoomCache";
 
 export class Harvester extends CreepJob {
   private containerId: Id<StructureContainer> | undefined;
@@ -16,7 +17,6 @@ export class Harvester extends CreepJob {
 
     this.containerId = this.creep.room.memory.creepAllocation[creep.name];
     if (this.containerId) {
-      // Clear stale allocation if container was destroyed
       if (!Game.getObjectById(this.containerId)) {
         delete this.creep.room.memory.creepAllocation[creep.name];
         this.containerId = undefined;
@@ -27,13 +27,12 @@ export class Harvester extends CreepJob {
   }
 
   public run(): void {
+    const cache = RoomCache.get(this.creep.room);
     const hasCarry = this.creep.getActiveBodyparts(CARRY) > 0;
-    const hasHaulers = this.roomHasHaulers();
 
-    // Use static container mining if we have no CARRY parts, or if haulers are active and a source container exists
-    if (!hasCarry || hasHaulers) {
+    if (!hasCarry || cache.hasHaulers) {
       if (!this.containerId) {
-        this.claimSourceContainer();
+        this.claimSourceContainer(cache.sourceContainers);
       }
 
       if (this.containerId && this.sourceId) {
@@ -42,31 +41,14 @@ export class Harvester extends CreepJob {
       }
     }
 
-    // Fallback / RCL 1 bootstrap mode: harvest and deliver energy directly
-    this.runMobileHarvester();
+    this.runMobileHarvester(cache.constructionSites);
   }
 
-  private roomHasHaulers(): boolean {
-    for (const name in Game.creeps) {
-      const c = Game.creeps[name];
-      if (c.memory.role === "hauler" && c.memory.room === this.creep.room.name) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  private claimSourceContainer(): void {
-    const sourceContainers = this.creep.room.find<StructureContainer>(FIND_STRUCTURES, {
-      filter: (s): s is StructureContainer =>
-        s.structureType === STRUCTURE_CONTAINER && s.pos.findInRange(FIND_SOURCES, 1).length > 0
-    });
-
+  private claimSourceContainer(sourceContainers: StructureContainer[]): void {
     const activelyAllocatedIds = new Set<Id<StructureContainer>>();
     const allocation = this.creep.room.memory.creepAllocation;
     for (const creepName in allocation) {
       const holder = Game.creeps[creepName];
-      // Treat containers held by missing or dying (< 50 TTL) harvesters as ready for handoff
       if (holder && (holder.ticksToLive === undefined || holder.ticksToLive >= 50)) {
         activelyAllocatedIds.add(allocation[creepName]);
       }
@@ -117,7 +99,7 @@ export class Harvester extends CreepJob {
     this.creep.harvest(source);
   }
 
-  private runMobileHarvester(): void {
+  private runMobileHarvester(sites: ConstructionSite[]): void {
     this.updateWorkingState();
 
     if (!this.creep.memory.working) {
@@ -129,13 +111,14 @@ export class Harvester extends CreepJob {
       return;
     }
 
-    // If spawns/extensions/towers are full, help build or upgrade so we never sit idle
-    const site = this.creep.pos.findClosestByPath(FIND_CONSTRUCTION_SITES);
-    if (site) {
-      if (this.creep.build(site) === ERR_NOT_IN_RANGE) {
-        this.moveToTarget(site, "#ffffff", 3);
+    if (sites.length > 0) {
+      const site = this.creep.pos.findClosestByRange(sites);
+      if (site) {
+        if (this.creep.build(site) === ERR_NOT_IN_RANGE) {
+          this.moveToTarget(site, "#ffffff", 3);
+        }
+        return;
       }
-      return;
     }
 
     this.upgradeController();

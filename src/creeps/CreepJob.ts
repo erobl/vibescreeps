@@ -1,3 +1,5 @@
+import { RoomCache } from "utils/RoomCache";
+
 export type CreepRole =
   | "harvester"
   | "hauler"
@@ -23,9 +25,10 @@ export abstract class CreepJob {
 
   /**
    * Moves toward a target with lightweight stuck detection:
-   * uses path reuse (5 ticks) normally, but immediately re-paths around creeps if stuck for 2+ ticks.
+   * reuses cached paths for 10 ticks normally, and immediately re-paths around creeps if stuck for 2+ ticks.
    */
-  protected moveToTarget(target: RoomPosition | { pos: RoomPosition }, color = "#ffffff", range = 1): void {
+  protected moveToTarget(target: RoomPosition | { pos: RoomPosition }, _color = "#ffffff", range = 1): void {
+    void _color;
     const posKey = `${this.creep.pos.x},${this.creep.pos.y}`;
     if (this.creep.fatigue === 0) {
       if (this.creep.memory.lastPos === posKey) {
@@ -36,12 +39,12 @@ export abstract class CreepJob {
       }
     }
 
-    const isStuck = (this.creep.memory.stuckTicks ?? 0) >= 2;
+    const stuckTicks = this.creep.memory.stuckTicks ?? 0;
+    const shouldRepath = stuckTicks >= 2 && stuckTicks % 3 === 2;
     this.creep.moveTo(target, {
-      ignoreCreeps: !isStuck,
+      ignoreCreeps: !shouldRepath,
       range,
-      reusePath: isStuck ? 0 : 5,
-      visualizePathStyle: { stroke: color }
+      reusePath: shouldRepath ? 0 : 15
     });
   }
 
@@ -57,43 +60,43 @@ export abstract class CreepJob {
   }
 
   /**
-   * Collects energy from dropped piles, tombstones, storage, or containers.
+   * Collects energy from dropped piles, tombstones, storage, or containers using per-tick cached room lists.
    * Optionally falls back to harvesting a source directly (useful at RCL 1 before containers/haulers exist).
    */
   protected acquireEnergy(allowHarvest: boolean): void {
+    const cache = RoomCache.get(this.creep.room);
+
     // 1. Pick up significant dropped energy
-    const dropped = this.creep.pos.findClosestByPath(FIND_DROPPED_RESOURCES, {
-      filter: resource => resource.resourceType === RESOURCE_ENERGY && resource.amount >= 50
-    });
-    if (dropped) {
-      if (this.creep.pickup(dropped) === ERR_NOT_IN_RANGE) {
-        this.moveToTarget(dropped, "#ffaa00");
+    if (cache.droppedEnergy.length > 0) {
+      const dropped = this.creep.pos.findClosestByRange(cache.droppedEnergy);
+      if (dropped) {
+        if (this.creep.pickup(dropped) === ERR_NOT_IN_RANGE) {
+          this.moveToTarget(dropped, "#ffaa00");
+        }
+        return;
       }
-      return;
     }
 
     // 2. Withdraw from tombstones with energy
-    const tombstone = this.creep.pos.findClosestByPath(FIND_TOMBSTONES, {
-      filter: t => t.store[RESOURCE_ENERGY] >= 50
-    });
-    if (tombstone) {
-      if (this.creep.withdraw(tombstone, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {
-        this.moveToTarget(tombstone, "#ffaa00");
+    if (cache.tombstonesWithEnergy.length > 0) {
+      const tombstone = this.creep.pos.findClosestByRange(cache.tombstonesWithEnergy);
+      if (tombstone) {
+        if (this.creep.withdraw(tombstone, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {
+          this.moveToTarget(tombstone, "#ffaa00");
+        }
+        return;
       }
-      return;
     }
 
     // 3. Withdraw from storage or containers with energy
-    const energyStructure = this.creep.pos.findClosestByPath(FIND_STRUCTURES, {
-      filter: (s): s is StructureContainer | StructureStorage =>
-        (s.structureType === STRUCTURE_STORAGE || s.structureType === STRUCTURE_CONTAINER) &&
-        s.store[RESOURCE_ENERGY] >= 50
-    });
-    if (energyStructure) {
-      if (this.creep.withdraw(energyStructure, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {
-        this.moveToTarget(energyStructure, "#ffaa00");
+    if (cache.energyStructures.length > 0) {
+      const energyStructure = this.creep.pos.findClosestByRange(cache.energyStructures);
+      if (energyStructure) {
+        if (this.creep.withdraw(energyStructure, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {
+          this.moveToTarget(energyStructure, "#ffaa00");
+        }
+        return;
       }
-      return;
     }
 
     // 4. Fallback: harvest directly from a source
@@ -115,7 +118,8 @@ export abstract class CreepJob {
     }
 
     if (!source) {
-      source = this.creep.pos.findClosestByPath(FIND_SOURCES_ACTIVE);
+      const cache = RoomCache.get(this.creep.room);
+      source = this.creep.pos.findClosestByRange(cache.activeSources);
     }
 
     if (source) {
@@ -130,29 +134,26 @@ export abstract class CreepJob {
    * Returns true if a delivery target was found.
    */
   protected deliverEnergyToSpawnsAndTowers(): boolean {
-    const spawnOrExt = this.creep.pos.findClosestByPath(FIND_MY_STRUCTURES, {
-      filter: (s): s is StructureSpawn | StructureExtension =>
-        (s.structureType === STRUCTURE_SPAWN || s.structureType === STRUCTURE_EXTENSION) &&
-        s.store.getFreeCapacity(RESOURCE_ENERGY) > 0
-    });
+    const cache = RoomCache.get(this.creep.room);
 
-    if (spawnOrExt) {
-      if (this.creep.transfer(spawnOrExt, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {
-        this.moveToTarget(spawnOrExt, "#ffffff");
+    if (cache.spawnOrExtNeedingEnergy.length > 0) {
+      const spawnOrExt = this.creep.pos.findClosestByRange(cache.spawnOrExtNeedingEnergy);
+      if (spawnOrExt) {
+        if (this.creep.transfer(spawnOrExt, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {
+          this.moveToTarget(spawnOrExt, "#ffffff");
+        }
+        return true;
       }
-      return true;
     }
 
-    const tower = this.creep.pos.findClosestByPath(FIND_MY_STRUCTURES, {
-      filter: (s): s is StructureTower =>
-        s.structureType === STRUCTURE_TOWER && s.store.getFreeCapacity(RESOURCE_ENERGY) > 200
-    });
-
-    if (tower) {
-      if (this.creep.transfer(tower, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {
-        this.moveToTarget(tower, "#ffffff");
+    if (cache.towersNeedingEnergy.length > 0) {
+      const tower = this.creep.pos.findClosestByRange(cache.towersNeedingEnergy);
+      if (tower) {
+        if (this.creep.transfer(tower, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {
+          this.moveToTarget(tower, "#ffffff");
+        }
+        return true;
       }
-      return true;
     }
 
     return false;

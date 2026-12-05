@@ -11,7 +11,9 @@ export class WorldManager {
   }
 
   public run(): void {
+    const t0 = Game.cpu ? Game.cpu.getUsed() : 0;
     this.manageMemory();
+    const tMem = Game.cpu ? Game.cpu.getUsed() : 0;
 
     let maxDefcon = 0;
     for (const roomName in Game.rooms) {
@@ -26,11 +28,17 @@ export class WorldManager {
     }
     Memory.defcon = maxDefcon;
     this.defcon = maxDefcon;
+    const tRooms = Game.cpu ? Game.cpu.getUsed() : 0;
 
     const creepManager = new CreepManager();
     creepManager.run();
+    const tCreeps = Game.cpu ? Game.cpu.getUsed() : 0;
 
-    this.recordStats();
+    this.recordStats({
+      creeps: tCreeps - tRooms,
+      memory: tMem - t0,
+      rooms: tRooms - tMem
+    });
 
     if (Game.cpu && typeof Game.cpu.generatePixel === "function" && Game.cpu.bucket === 10000) {
       Game.cpu.generatePixel();
@@ -73,7 +81,7 @@ export class WorldManager {
     }
   }
 
-  private recordStats(): void {
+  private recordStats(breakdown?: { memory: number; rooms: number; creeps: number }): void {
     if (!Memory.stats) {
       return;
     }
@@ -111,6 +119,7 @@ export class WorldManager {
 
     if (Game.cpu) {
       Memory.stats.cpu = {
+        breakdown,
         bucket: Game.cpu.bucket,
         limit: Game.cpu.limit,
         used: Game.cpu.getUsed()

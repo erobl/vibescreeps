@@ -1,4 +1,5 @@
 import { CreepJob } from "creeps/CreepJob";
+import { RoomCache } from "utils/RoomCache";
 
 export class Hauler extends CreepJob {
   public run(): void {
@@ -9,14 +10,12 @@ export class Hauler extends CreepJob {
       return;
     }
 
-    // Clear container reservation once full and delivering
     delete this.creep.memory.targetContainerId;
 
     if (this.deliverEnergyToSpawnsAndTowers()) {
       return;
     }
 
-    // Deliver excess energy to storage or non-source containers (e.g. controller container)
     if (this.creep.room.storage && this.creep.room.storage.store.getFreeCapacity(RESOURCE_ENERGY) > 0) {
       if (this.creep.transfer(this.creep.room.storage, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {
         this.moveToTarget(this.creep.room.storage, "#ffffff");
@@ -24,44 +23,43 @@ export class Hauler extends CreepJob {
       return;
     }
 
-    const sinkContainer = this.creep.pos.findClosestByPath(FIND_STRUCTURES, {
-      filter: (s): s is StructureContainer =>
-        s.structureType === STRUCTURE_CONTAINER &&
-        s.pos.findInRange(FIND_SOURCES, 1).length === 0 &&
-        s.store.getFreeCapacity(RESOURCE_ENERGY) > 0
-    });
-    if (sinkContainer) {
-      if (this.creep.transfer(sinkContainer, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {
+    const cache = RoomCache.get(this.creep.room);
+    const sourceContainerIds = new Set(cache.sourceContainers.map(c => c.id));
+    const sinkContainers = cache.containers.filter(
+      c => !sourceContainerIds.has(c.id) && c.store.getFreeCapacity(RESOURCE_ENERGY) > 0
+    );
+    if (sinkContainers.length > 0) {
+      const sinkContainer = this.creep.pos.findClosestByRange(sinkContainers);
+      if (sinkContainer && this.creep.transfer(sinkContainer, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {
         this.moveToTarget(sinkContainer, "#ffffff");
       }
     }
   }
 
   private collectEnergy(): void {
-    // 1. Dropped energy
-    const dropped = this.creep.pos.findClosestByPath(FIND_DROPPED_RESOURCES, {
-      filter: r => r.resourceType === RESOURCE_ENERGY && r.amount >= 50
-    });
-    if (dropped) {
-      if (this.creep.pickup(dropped) === ERR_NOT_IN_RANGE) {
-        this.moveToTarget(dropped, "#ffaa00");
+    const cache = RoomCache.get(this.creep.room);
+
+    if (cache.droppedEnergy.length > 0) {
+      const dropped = this.creep.pos.findClosestByRange(cache.droppedEnergy);
+      if (dropped) {
+        if (this.creep.pickup(dropped) === ERR_NOT_IN_RANGE) {
+          this.moveToTarget(dropped, "#ffaa00");
+        }
+        return;
       }
-      return;
     }
 
-    // 2. Tombstones
-    const tombstone = this.creep.pos.findClosestByPath(FIND_TOMBSTONES, {
-      filter: t => t.store[RESOURCE_ENERGY] >= 50
-    });
-    if (tombstone) {
-      if (this.creep.withdraw(tombstone, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {
-        this.moveToTarget(tombstone, "#ffaa00");
+    if (cache.tombstonesWithEnergy.length > 0) {
+      const tombstone = this.creep.pos.findClosestByRange(cache.tombstonesWithEnergy);
+      if (tombstone) {
+        if (this.creep.withdraw(tombstone, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {
+          this.moveToTarget(tombstone, "#ffaa00");
+        }
+        return;
       }
-      return;
     }
 
-    // 3. Spread across source containers so multiple haulers don't target the same container
-    const target = this.pickSourceContainer();
+    const target = this.pickSourceContainer(cache.sourceContainers);
     if (target) {
       if (this.creep.withdraw(target, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {
         this.moveToTarget(target, "#ffaa00");
@@ -69,7 +67,6 @@ export class Hauler extends CreepJob {
       return;
     }
 
-    // 4. Fallback to storage if spawns/extensions need filling
     if (
       this.creep.room.storage &&
       this.creep.room.storage.store[RESOURCE_ENERGY] > 0 &&
@@ -81,8 +78,7 @@ export class Hauler extends CreepJob {
     }
   }
 
-  private pickSourceContainer(): StructureContainer | null {
-    // Keep existing reservation if it still has energy
+  private pickSourceContainer(sourceContainers: StructureContainer[]): StructureContainer | null {
     if (this.creep.memory.targetContainerId) {
       const existing = Game.getObjectById(this.creep.memory.targetContainerId);
       if (existing && existing.store[RESOURCE_ENERGY] >= 50) {
@@ -91,14 +87,8 @@ export class Hauler extends CreepJob {
       delete this.creep.memory.targetContainerId;
     }
 
-    const sourceContainers = this.creep.room.find<StructureContainer>(FIND_STRUCTURES, {
-      filter: (s): s is StructureContainer =>
-        s.structureType === STRUCTURE_CONTAINER &&
-        s.pos.findInRange(FIND_SOURCES, 1).length > 0 &&
-        s.store[RESOURCE_ENERGY] >= 50
-    });
-
-    if (sourceContainers.length === 0) {
+    const ready = sourceContainers.filter(c => c.store[RESOURCE_ENERGY] >= 50);
+    if (ready.length === 0) {
       return null;
     }
 
@@ -116,9 +106,8 @@ export class Hauler extends CreepJob {
       }
     }
 
-    // Prefer unclaimed containers, sorted by highest energy
-    const unclaimed = sourceContainers.filter(c => !claimedByOthers.has(c.id));
-    const candidates = unclaimed.length > 0 ? unclaimed : sourceContainers;
+    const unclaimed = ready.filter(c => !claimedByOthers.has(c.id));
+    const candidates = unclaimed.length > 0 ? unclaimed : ready;
     candidates.sort((a, b) => b.store[RESOURCE_ENERGY] - a.store[RESOURCE_ENERGY]);
 
     const chosen = candidates[0];

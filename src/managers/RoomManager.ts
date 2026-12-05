@@ -1,4 +1,5 @@
 import { RoleTargets, SpawnManager } from "managers/SpawnManager";
+import { RoomCache } from "utils/RoomCache";
 import { RoomPlanner } from "managers/RoomPlanner";
 
 const WALL_REPAIR_CAP = 50000;
@@ -47,12 +48,13 @@ export class RoomManager {
   }
 
   private updateRoomState(): void {
-    const hostiles = this.room.find(FIND_HOSTILE_CREEPS);
+    const cache = RoomCache.get(this.room);
+    const hostiles = cache.hostiles;
     let defcon = 0;
 
     if (hostiles.length > 0) {
       defcon = 1;
-      const spawns = this.room.find(FIND_MY_SPAWNS);
+      const spawns = cache.spawns;
       const armedHostiles = hostiles.filter(
         h =>
           h.getActiveBodyparts(ATTACK) > 0 ||
@@ -86,14 +88,13 @@ export class RoomManager {
       return;
     }
 
-    const activeTowers = this.room.find<StructureTower>(FIND_MY_STRUCTURES, {
-      filter: (s): s is StructureTower => s.structureType === STRUCTURE_TOWER && s.store[RESOURCE_ENERGY] >= 10
-    });
+    const cache = RoomCache.get(this.room);
+    const activeTowers = cache.towers.filter(s => s.store[RESOURCE_ENERGY] >= 10);
     const defenders = this.room.find(FIND_MY_CREEPS, {
       filter: c => c.memory.role === "defender"
     });
-    const spawns = this.room.find(FIND_MY_SPAWNS);
-    const hostiles = this.room.find(FIND_HOSTILE_CREEPS);
+    const spawns = cache.spawns;
+    const hostiles = cache.hostiles;
 
     const spawnCriticallyThreatened =
       spawns.some(s => s.hits < s.hitsMax * 0.8) ||
@@ -108,17 +109,15 @@ export class RoomManager {
   }
 
   private runTowers(): void {
-    const towers = this.room.find<StructureTower>(FIND_MY_STRUCTURES, {
-      filter: (s): s is StructureTower => s.structureType === STRUCTURE_TOWER
-    });
+    const cache = RoomCache.get(this.room);
+    const towers = cache.towers;
     if (towers.length === 0) {
       return;
     }
 
-    const hostiles = this.room.find(FIND_HOSTILE_CREEPS);
+    const hostiles = cache.hostiles;
 
     for (const tower of towers) {
-      // 1. Attack closest hostile
       if (hostiles.length > 0) {
         const closestHostile = tower.pos.findClosestByRange(hostiles);
         if (closestHostile) {
@@ -127,7 +126,6 @@ export class RoomManager {
         }
       }
 
-      // 2. Heal damaged friendly creeps
       const injuredCreep = tower.pos.findClosestByRange(FIND_MY_CREEPS, {
         filter: c => c.hits < c.hitsMax
       });
@@ -136,16 +134,14 @@ export class RoomManager {
         continue;
       }
 
-      // 3. Repair decaying structures (only if tower has > 50% energy reserve for defense)
       if (tower.store[RESOURCE_ENERGY] > tower.store.getCapacity(RESOURCE_ENERGY) * 0.5) {
-        const damagedStructure = tower.pos.findClosestByRange(FIND_STRUCTURES, {
-          filter: s => {
-            if (s.structureType === STRUCTURE_WALL || s.structureType === STRUCTURE_RAMPART) {
-              return s.hits < Math.min(s.hitsMax, WALL_REPAIR_CAP);
-            }
-            return s.hits < s.hitsMax * 0.8;
+        const damaged = cache.structures.filter(s => {
+          if (s.structureType === STRUCTURE_WALL || s.structureType === STRUCTURE_RAMPART) {
+            return s.hits < Math.min(s.hitsMax, WALL_REPAIR_CAP);
           }
+          return s.hits < s.hitsMax * 0.8;
         });
+        const damagedStructure = tower.pos.findClosestByRange(damaged);
         if (damagedStructure) {
           tower.repair(damagedStructure);
         }

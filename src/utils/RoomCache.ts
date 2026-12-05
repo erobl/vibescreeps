@@ -1,0 +1,129 @@
+export interface RoomSnapshot {
+  sources: Source[];
+  activeSources: Source[];
+  structures: AnyStructure[];
+  myStructures: AnyOwnedStructure[];
+  spawns: StructureSpawn[];
+  extensions: StructureExtension[];
+  towers: StructureTower[];
+  containers: StructureContainer[];
+  sourceContainers: StructureContainer[];
+  constructionSites: ConstructionSite[];
+  hostiles: Creep[];
+  droppedEnergy: Resource[];
+  tombstonesWithEnergy: Tombstone[];
+  spawnOrExtNeedingEnergy: (StructureSpawn | StructureExtension)[];
+  towersNeedingEnergy: StructureTower[];
+  energyStructures: (StructureContainer | StructureStorage)[];
+  hasHaulers: boolean;
+}
+
+/**
+ * Per-tick in-memory cache of expensive room.find() queries.
+ * Automatically resets whenever Game.time advances, costing zero Memory serialization.
+ */
+export class RoomCache {
+  private static cachedTick = -1;
+  private static cache: Record<string, RoomSnapshot> = {};
+
+  public static get(room: Room): RoomSnapshot {
+    if (this.cachedTick !== Game.time) {
+      this.cachedTick = Game.time;
+      this.cache = {};
+    }
+
+    const existing = this.cache[room.name];
+    if (existing) {
+      return existing;
+    }
+
+    const sources = room.find(FIND_SOURCES);
+    const activeSources = sources.filter(s => s.energy > 0);
+    const structures = room.find(FIND_STRUCTURES);
+    const myStructures = room.find(FIND_MY_STRUCTURES);
+    const constructionSites = room.find(FIND_CONSTRUCTION_SITES);
+    const hostiles = room.find(FIND_HOSTILE_CREEPS);
+
+    const spawns: StructureSpawn[] = [];
+    const extensions: StructureExtension[] = [];
+    const towers: StructureTower[] = [];
+    const spawnOrExtNeedingEnergy: (StructureSpawn | StructureExtension)[] = [];
+    const towersNeedingEnergy: StructureTower[] = [];
+
+    for (const s of myStructures) {
+      if (s.structureType === STRUCTURE_SPAWN) {
+        spawns.push(s);
+        if (s.store.getFreeCapacity(RESOURCE_ENERGY) > 0) {
+          spawnOrExtNeedingEnergy.push(s);
+        }
+      } else if (s.structureType === STRUCTURE_EXTENSION) {
+        extensions.push(s);
+        if (s.store.getFreeCapacity(RESOURCE_ENERGY) > 0) {
+          spawnOrExtNeedingEnergy.push(s);
+        }
+      } else if (s.structureType === STRUCTURE_TOWER) {
+        towers.push(s);
+        if (s.store.getFreeCapacity(RESOURCE_ENERGY) > 200) {
+          towersNeedingEnergy.push(s);
+        }
+      }
+    }
+
+    const containers: StructureContainer[] = [];
+    const sourceContainers: StructureContainer[] = [];
+    const energyStructures: (StructureContainer | StructureStorage)[] = [];
+
+    for (const s of structures) {
+      if (s.structureType === STRUCTURE_CONTAINER) {
+        containers.push(s);
+        if (sources.some(src => src.pos.inRangeTo(s.pos, 1))) {
+          sourceContainers.push(s);
+        }
+        if (s.store[RESOURCE_ENERGY] >= 50) {
+          energyStructures.push(s);
+        }
+      } else if (s.structureType === STRUCTURE_STORAGE && s.store[RESOURCE_ENERGY] >= 50) {
+        energyStructures.push(s);
+      }
+    }
+
+    const droppedEnergy = room.find(FIND_DROPPED_RESOURCES, {
+      filter: r => r.resourceType === RESOURCE_ENERGY && r.amount >= 50
+    });
+    const tombstonesWithEnergy = room.find(FIND_TOMBSTONES, {
+      filter: t => t.store[RESOURCE_ENERGY] >= 50
+    });
+
+    let hasHaulers = false;
+    for (const name in Game.creeps) {
+      const c = Game.creeps[name];
+      if (c.memory && c.memory.role === "hauler" && c.memory.room === room.name) {
+        hasHaulers = true;
+        break;
+      }
+    }
+
+    const snapshot: RoomSnapshot = {
+      activeSources,
+      constructionSites,
+      containers,
+      droppedEnergy,
+      energyStructures,
+      extensions,
+      hasHaulers,
+      hostiles,
+      myStructures,
+      sourceContainers,
+      sources,
+      spawnOrExtNeedingEnergy,
+      spawns,
+      structures,
+      tombstonesWithEnergy,
+      towers,
+      towersNeedingEnergy
+    };
+
+    this.cache[room.name] = snapshot;
+    return snapshot;
+  }
+}
