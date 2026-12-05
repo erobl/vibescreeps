@@ -12,7 +12,12 @@ export class Builder extends CreepJob {
 
     const cache = RoomCache.get(this.creep.room);
 
-    const site = this.findPrioritySite(cache.constructionSites, cache.extensions.length, cache.containers.length);
+    const site = this.findPrioritySite(
+      cache.constructionSites,
+      cache.extensions.length,
+      cache.sourceContainers.length,
+      cache.sources
+    );
     if (site) {
       if (this.creep.build(site) === ERR_NOT_IN_RANGE) {
         this.moveToTarget(site, "#00ff88", 3);
@@ -41,20 +46,21 @@ export class Builder extends CreepJob {
   private findPrioritySite(
     sites: ConstructionSite[],
     extensionCount: number,
-    containerCount: number
+    sourceContainerCount: number,
+    sources: Source[]
   ): ConstructionSite | null {
     if (sites.length === 0) {
       return null;
     }
 
-    const rushContainer = extensionCount >= 2 && containerCount === 0;
+    const rushSourceContainers = extensionCount >= 2 && sourceContainerCount < sources.length;
     let bestSite = sites[0];
-    let bestPrio = this.getSitePriority(bestSite.structureType, rushContainer);
+    let bestPrio = this.getSitePriority(bestSite, rushSourceContainers, sources);
     let bestRange = this.creep.pos.getRangeTo(bestSite);
 
     for (let i = 1; i < sites.length; i++) {
       const candidate = sites[i];
-      const prio = this.getSitePriority(candidate.structureType, rushContainer);
+      const prio = this.getSitePriority(candidate, rushSourceContainers, sources);
       const range = this.creep.pos.getRangeTo(candidate);
       if (prio < bestPrio || (prio === bestPrio && range < bestRange)) {
         bestSite = candidate;
@@ -66,14 +72,16 @@ export class Builder extends CreepJob {
     return bestSite;
   }
 
-  private getSitePriority(structureType: BuildableStructureConstant, rushContainer: boolean): number {
-    switch (structureType) {
+  private getSitePriority(site: ConstructionSite, rushSourceContainers: boolean, sources: Source[]): number {
+    switch (site.structureType) {
       case STRUCTURE_SPAWN:
         return 1;
-      case STRUCTURE_CONTAINER:
-        return rushContainer ? 2 : 3;
+      case STRUCTURE_CONTAINER: {
+        const isSourceContainer = sources.some(src => src.pos.inRangeTo(site.pos, 1));
+        return rushSourceContainers && isSourceContainer ? 2 : 4;
+      }
       case STRUCTURE_EXTENSION:
-        return rushContainer ? 3 : 2;
+        return rushSourceContainers ? 3 : 2;
       case STRUCTURE_TOWER:
         return 4;
       case STRUCTURE_STORAGE:
