@@ -1,4 +1,13 @@
-export type CreepRole = "harvester" | "hauler" | "upgrader" | "builder" | "defender";
+export type CreepRole =
+  | "harvester"
+  | "hauler"
+  | "upgrader"
+  | "builder"
+  | "defender"
+  | "scout"
+  | "reserver"
+  | "remoteHarvester"
+  | "remoteHauler";
 
 export abstract class CreepJob {
   public creep: Creep;

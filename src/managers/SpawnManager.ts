@@ -8,6 +8,14 @@ export interface RoleTargets {
   defender: number;
 }
 
+interface RemoteSpawnOrder {
+  role: CreepRole;
+  targetRoom?: string;
+}
+
+const MAX_REMOTE_ROOMS = 2;
+const SCOUT_STALE_TICKS = 5000;
+
 export class SpawnManager {
   private room: Room;
 
@@ -35,41 +43,64 @@ export class SpawnManager {
         continue;
       }
 
-      const nextRole = this.pickNextRole(counts, targets);
-      if (!nextRole) {
+      const nextHomeRole = this.pickNextRole(counts, targets);
+      if (nextHomeRole) {
+        const isEmergencyHarvester = counts.harvester === 0 && nextHomeRole === "harvester";
+        const isEmergencyDefender = nextHomeRole === "defender" && this.room.energyAvailable >= 190;
+        const isEmergency = isEmergencyHarvester || isEmergencyDefender;
+        const budget = isEmergency ? this.room.energyAvailable : this.room.energyCapacityAvailable;
+
+        if (this.room.energyAvailable < budget && !isEmergency) {
+          break;
+        }
+
+        const isStaticHarvester =
+          nextHomeRole === "harvester" && !isEmergency && targets.hauler > 0 && counts.hauler > 0;
+        const body = SpawnManager.buildBody(nextHomeRole, budget, isStaticHarvester);
+        if (body.length === 0) {
+          break;
+        }
+
+        const name = `${nextHomeRole}_${this.room.name}_${Game.time}`;
+        const sourceId = nextHomeRole === "harvester" ? this.pickLeastAssignedSource() : undefined;
+        const result = spawn.spawnCreep(body, name, {
+          memory: {
+            role: nextHomeRole,
+            room: this.room.name,
+            sourceId,
+            working: false
+          }
+        });
+
+        if (result === OK) {
+          counts[nextHomeRole] += 1;
+        }
+        continue;
+      }
+
+      // Home economy is fully staffed: handle remote mining once RCL 4 + Storage are online
+      const remoteOrder = this.pickNextRemoteOrder();
+      if (!remoteOrder) {
         break;
       }
 
-      const isEmergencyHarvester = counts.harvester === 0 && nextRole === "harvester";
-      const isEmergencyDefender = nextRole === "defender" && this.room.energyAvailable >= 190;
-      const isEmergency = isEmergencyHarvester || isEmergencyDefender;
-      const budget = isEmergency ? this.room.energyAvailable : this.room.energyCapacityAvailable;
-
-      if (this.room.energyAvailable < budget && !isEmergency) {
-        // Wait for extensions/spawn to fill up before spawning a full-sized creep
+      const remoteBudget = this.room.energyCapacityAvailable;
+      const remoteBody = SpawnManager.buildBody(remoteOrder.role, remoteBudget);
+      const bodyCost = this.calculateBodyCost(remoteBody);
+      if (remoteBody.length === 0 || this.room.energyAvailable < bodyCost) {
         break;
       }
 
-      const isStaticHarvester = nextRole === "harvester" && !isEmergency && targets.hauler > 0 && counts.hauler > 0;
-      const body = SpawnManager.buildBody(nextRole, budget, isStaticHarvester);
-      if (body.length === 0) {
-        break;
-      }
-
-      const name = `${nextRole}_${this.room.name}_${Game.time}`;
-      const sourceId = nextRole === "harvester" ? this.pickLeastAssignedSource() : undefined;
-      const result = spawn.spawnCreep(body, name, {
+      const suffix = remoteOrder.targetRoom ? `_${remoteOrder.targetRoom}` : "";
+      const remoteName = `${remoteOrder.role}${suffix}_${Game.time}`;
+      spawn.spawnCreep(remoteBody, remoteName, {
         memory: {
-          role: nextRole,
+          role: remoteOrder.role,
           room: this.room.name,
-          sourceId,
+          targetRoom: remoteOrder.targetRoom,
           working: false
         }
       });
-
-      if (result === OK) {
-        counts[nextRole] += 1;
-      }
     }
   }
 
@@ -87,6 +118,10 @@ export class SpawnManager {
       if (creep.memory.room !== this.room.name || !(creep.memory.role in counts)) {
         continue;
       }
+      // Exclude remote-assigned defenders from home defender count
+      if (creep.memory.role === "defender" && creep.memory.targetRoom) {
+        continue;
+      }
       if (
         excludeDying &&
         (creep.memory.role === "harvester" || creep.memory.role === "hauler") &&
@@ -96,7 +131,7 @@ export class SpawnManager {
       ) {
         continue;
       }
-      counts[creep.memory.role] += 1;
+      counts[creep.memory.role as keyof RoleTargets] += 1;
     }
 
     return counts;
@@ -139,18 +174,98 @@ export class SpawnManager {
     };
   }
 
-  private pickNextRole(counts: RoleTargets, targets: RoleTargets): CreepRole | null {
+  private pickNextRole(counts: RoleTargets, targets: RoleTargets): keyof RoleTargets | null {
     // Always recover from 0 harvesters first, then prioritize defense before normal economy
     if (counts.harvester === 0 && targets.harvester > 0) {
       return "harvester";
     }
-    const priority: CreepRole[] = ["defender", "harvester", "hauler", "upgrader", "builder"];
+    const priority: (keyof RoleTargets)[] = ["defender", "harvester", "hauler", "upgrader", "builder"];
     for (const role of priority) {
       if (counts[role] < targets[role]) {
         return role;
       }
     }
     return null;
+  }
+
+  private pickNextRemoteOrder(): RemoteSpawnOrder | null {
+    const rcl = this.room.controller ? this.room.controller.level : 0;
+    // Gate remote mining until RCL 4 + Storage are built and home room is safe
+    if (rcl < 4 || !this.room.storage || this.room.memory.defcon > 0) {
+      return null;
+    }
+
+    const intelMap = this.room.memory.remoteRooms ?? {};
+
+    // 1. Check if we need a scout for unscouted/stale valid exits
+    const exits = Game.map.describeExits(this.room.name);
+    if (exits) {
+      const homeStatus = Game.map.getRoomStatus(this.room.name).status;
+      const needsScout = Object.values(exits).some(adj => {
+        if (!adj || Game.map.getRoomStatus(adj).status !== homeStatus) {
+          return false;
+        }
+        const intel = intelMap[adj];
+        return !intel || Game.time - intel.lastScouted > SCOUT_STALE_TICKS;
+      });
+
+      if (needsScout && this.countRemoteCreeps("scout") === 0) {
+        return { role: "scout" };
+      }
+    }
+
+    // 2. Pick up to MAX_REMOTE_ROOMS enabled adjacent rooms, sorted by source count descending
+    const enabledRooms = Object.entries(intelMap)
+      .filter(([, intel]) => intel.enabled)
+      .sort((a, b) => b[1].sources - a[1].sources)
+      .slice(0, MAX_REMOTE_ROOMS);
+
+    for (const [remoteName, intel] of enabledRooms) {
+      // Clear invaders in remote rooms before sending workers
+      if (intel.hasHostiles) {
+        if (this.countRemoteCreeps("defender", remoteName) === 0) {
+          return { role: "defender", targetRoom: remoteName };
+        }
+        continue;
+      }
+
+      if (this.countRemoteCreeps("remoteHarvester", remoteName, true) < intel.sources) {
+        return { role: "remoteHarvester", targetRoom: remoteName };
+      }
+
+      const desiredHaulers = Math.max(1, intel.sources);
+      if (this.countRemoteCreeps("remoteHauler", remoteName, true) < desiredHaulers) {
+        return { role: "remoteHauler", targetRoom: remoteName };
+      }
+
+      if (intel.reservationTicks < 2000 && this.countRemoteCreeps("reserver", remoteName) === 0) {
+        return { role: "reserver", targetRoom: remoteName };
+      }
+    }
+
+    return null;
+  }
+
+  private countRemoteCreeps(role: CreepRole, targetRoom?: string, excludeDying = false): number {
+    let count = 0;
+    for (const name in Game.creeps) {
+      const creep = Game.creeps[name];
+      if (creep.memory.room !== this.room.name || creep.memory.role !== role) {
+        continue;
+      }
+      if (targetRoom && creep.memory.targetRoom !== targetRoom) {
+        continue;
+      }
+      if (excludeDying && !creep.spawning && creep.ticksToLive !== undefined && creep.ticksToLive < 80) {
+        continue;
+      }
+      count += 1;
+    }
+    return count;
+  }
+
+  private calculateBodyCost(body: BodyPartConstant[]): number {
+    return body.reduce((sum, part) => sum + BODYPART_COST[part], 0);
   }
 
   private pickLeastAssignedSource(): Id<Source> | undefined {
@@ -191,6 +306,42 @@ export class SpawnManager {
   }
 
   public static buildBody(role: CreepRole, energyBudget: number, isStaticHarvester = false): BodyPartConstant[] {
+    if (role === "scout") {
+      return energyBudget >= 50 ? [MOVE] : [];
+    }
+
+    if (role === "reserver") {
+      if (energyBudget >= 1300) {
+        return [CLAIM, CLAIM, MOVE, MOVE];
+      }
+      if (energyBudget >= 650) {
+        return [CLAIM, MOVE];
+      }
+      return [];
+    }
+
+    if (role === "remoteHarvester") {
+      if (energyBudget < 300) {
+        return [];
+      }
+      // 5 WORK, 1 CARRY (to build/repair container), 3 MOVE = 700 energy
+      const rBody: BodyPartConstant[] = [WORK, WORK, CARRY, MOVE];
+      let rRem = energyBudget - 300;
+      let workParts = 2;
+      let moveParts = 1;
+      while (rRem >= 100 && workParts < 5) {
+        rBody.push(WORK);
+        rRem -= 100;
+        workParts += 1;
+      }
+      while (rRem >= 50 && moveParts < 3) {
+        rBody.push(MOVE);
+        rRem -= 50;
+        moveParts += 1;
+      }
+      return rBody;
+    }
+
     if (role === "defender") {
       if (energyBudget < 190) {
         return [];
@@ -198,7 +349,6 @@ export class SpawnManager {
       const defBody: BodyPartConstant[] = [];
       let defRemaining = energyBudget;
 
-      // Add up to 2 TOUGH+MOVE pairs upfront when budget allows (60 energy each)
       if (defRemaining >= 320) {
         defBody.push(TOUGH, MOVE);
         defRemaining -= 60;
@@ -208,13 +358,11 @@ export class SpawnManager {
         defRemaining -= 60;
       }
 
-      // Fill remaining budget with ATTACK+MOVE pairs (130 energy each), capped at 20 parts
       while (defRemaining >= 130 && defBody.length + 2 <= 20) {
         defBody.push(ATTACK, MOVE);
         defRemaining -= 130;
       }
 
-      // If budget was 190-259, add a TOUGH+MOVE to pair with the single ATTACK+MOVE
       if (defBody.length === 2 && defRemaining >= 60) {
         defBody.unshift(TOUGH, MOVE);
       }
@@ -230,7 +378,6 @@ export class SpawnManager {
     let remaining = energyBudget;
 
     if (role === "harvester" && isStaticHarvester) {
-      // Static miner: up to 5 WORK (drains a 3000-energy source in 300 ticks) + 1-2 MOVE
       if (remaining < 250) {
         return [WORK, CARRY, MOVE];
       }
@@ -248,9 +395,9 @@ export class SpawnManager {
       return body;
     }
 
-    if (role === "hauler") {
-      // Pure logistics: pairs of [CARRY, MOVE] (100 energy each), capped at 16 parts (8 CARRY, 8 MOVE)
-      while (remaining >= 100 && body.length + 2 <= 16) {
+    if (role === "hauler" || role === "remoteHauler") {
+      const maxParts = role === "remoteHauler" ? 20 : 16;
+      while (remaining >= 100 && body.length + 2 <= maxParts) {
         body.push(CARRY, MOVE);
         remaining -= 100;
       }

@@ -9,6 +9,7 @@ describe("SpawnManager.buildBody", () => {
     (global as any).MOVE = "move";
     (global as any).ATTACK = "attack";
     (global as any).TOUGH = "tough";
+    (global as any).CLAIM = "claim";
   });
 
   it("returns empty body if energy is below 200", () => {
@@ -56,5 +57,23 @@ describe("SpawnManager.buildBody", () => {
       "attack",
       "move"
     ]);
+  });
+
+  it("builds remote mining bodies (scout, reserver, remoteHarvester, remoteHauler)", () => {
+    assert.deepEqual(SpawnManager.buildBody("scout", 50), ["move"]);
+    assert.deepEqual(SpawnManager.buildBody("reserver", 650), ["claim", "move"]);
+    assert.deepEqual(SpawnManager.buildBody("reserver", 1300), ["claim", "claim", "move", "move"]);
+    assert.deepEqual(SpawnManager.buildBody("remoteHarvester", 700), [
+      "work",
+      "work",
+      "carry",
+      "move",
+      "work",
+      "work",
+      "work",
+      "move",
+      "move"
+    ]);
+    assert.equal(SpawnManager.buildBody("remoteHauler", 1300).length, 20);
   });
 });

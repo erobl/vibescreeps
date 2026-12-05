@@ -2,6 +2,12 @@ import { CreepJob } from "creeps/CreepJob";
 
 export class Defender extends CreepJob {
   public run(): void {
+    const targetRoom = this.creep.memory.targetRoom;
+    if (targetRoom && this.creep.room.name !== targetRoom) {
+      this.moveToTarget(new RoomPosition(25, 25, targetRoom), "#ff0000", 20);
+      return;
+    }
+
     const target = this.findPriorityHostile();
 
     if (target) {
@@ -9,10 +15,22 @@ export class Defender extends CreepJob {
       return;
     }
 
+    // If we cleared a remote room, mark it safe and head home
+    if (targetRoom && this.creep.room.name === targetRoom) {
+      const homeRoom = Game.rooms[this.creep.memory.room];
+      const intel = homeRoom?.memory.remoteRooms?.[targetRoom];
+      if (intel) {
+        intel.hasHostiles = false;
+      }
+      delete this.creep.memory.targetRoom;
+      this.moveToTarget(new RoomPosition(25, 25, this.creep.memory.room), "#ff3333", 20);
+      return;
+    }
+
     // No hostiles: rally near the primary spawn without blocking it
     const spawns = this.creep.room.find(FIND_MY_SPAWNS);
     if (spawns.length > 0 && !this.creep.pos.inRangeTo(spawns[0].pos, 4)) {
-      this.creep.moveTo(spawns[0], { range: 3, visualizePathStyle: { stroke: "#ff3333" }, reusePath: 10 });
+      this.moveToTarget(spawns[0], "#ff3333", 3);
     }
   }
 

@@ -20,8 +20,20 @@ declare global {
     source_room?: string;
     sourceId?: Id<Source>;
     targetContainerId?: Id<StructureContainer>;
+    targetRoom?: string;
     lastPos?: string;
     stuckTicks?: number;
+  }
+
+  interface RemoteRoomIntel {
+    sources: number;
+    hasController: boolean;
+    hasHostiles: boolean;
+    hasKeepers: boolean;
+    ownedByOther: boolean;
+    reservationTicks: number;
+    lastScouted: number;
+    enabled: boolean;
   }
 
   interface RoomMemory {
@@ -33,6 +45,7 @@ declare global {
     energyLevel: number;
     energyThreshold: number;
     lastPlannedTick?: number;
+    remoteRooms?: Record<string, RemoteRoomIntel>;
   }
 
   // Syntax for adding properties to `global` (ex "global.log")
