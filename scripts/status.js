@@ -12,16 +12,26 @@ const destIndex = args.indexOf("--dest");
 const dest = destIndex !== -1 && args[destIndex + 1] ? args[destIndex + 1] : "main";
 const asJson = args.includes("--json");
 
+const DEFAULT_DESTS = {
+  main: { protocol: "https", hostname: "screeps.com", port: 443, path: "/", branch: "main" },
+  sim: { protocol: "https", hostname: "screeps.com", port: 443, path: "/", branch: "sim" },
+  season: { protocol: "https", hostname: "screeps.com", port: 443, path: "/season", branch: "main" }
+};
+
 const configPath = path.resolve(__dirname, "..", "screeps.json");
-if (!fs.existsSync(configPath)) {
-  console.error("Error: screeps.json not found. Copy screeps.sample.json to screeps.json and add your token.");
-  process.exit(1);
+let cfg;
+if (fs.existsSync(configPath)) {
+  const allConfig = JSON.parse(fs.readFileSync(configPath, "utf8"));
+  cfg = allConfig[dest] ? { ...allConfig[dest] } : null;
+  if (cfg && process.env.SCREEPS_TOKEN) {
+    cfg.token = process.env.SCREEPS_TOKEN;
+  }
+} else if (process.env.SCREEPS_TOKEN && DEFAULT_DESTS[dest]) {
+  cfg = { ...DEFAULT_DESTS[dest], token: process.env.SCREEPS_TOKEN };
 }
 
-const allConfig = JSON.parse(fs.readFileSync(configPath, "utf8"));
-const cfg = allConfig[dest];
 if (!cfg) {
-  console.error(`Error: destination "${dest}" not found in screeps.json.`);
+  console.error(`Error: destination "${dest}" not configured. Set SCREEPS_TOKEN or create screeps.json.`);
   process.exit(1);
 }
 
