@@ -17,6 +17,7 @@ export class RoomManager {
   public run(): void {
     this.initMemory();
     this.updateRoomState();
+    this.checkSafeMode();
     this.roomPlanner.run();
     this.runTowers();
     this.spawnManager.run();
@@ -47,11 +48,63 @@ export class RoomManager {
 
   private updateRoomState(): void {
     const hostiles = this.room.find(FIND_HOSTILE_CREEPS);
-    this.room.memory.defcon = hostiles.length > 0 ? 1 : 0;
+    let defcon = 0;
+
+    if (hostiles.length > 0) {
+      defcon = 1;
+      const spawns = this.room.find(FIND_MY_SPAWNS);
+      const armedHostiles = hostiles.filter(
+        h =>
+          h.getActiveBodyparts(ATTACK) > 0 ||
+          h.getActiveBodyparts(RANGED_ATTACK) > 0 ||
+          h.getActiveBodyparts(WORK) > 0
+      );
+
+      const threateningSpawn = armedHostiles.some(h => spawns.some(s => s.pos.inRangeTo(h.pos, 8)));
+      const spawnDamaged = spawns.some(s => s.hits < s.hitsMax);
+      if (threateningSpawn || spawnDamaged) {
+        defcon = 2;
+      }
+    }
+
+    this.room.memory.defcon = defcon;
 
     const storedEnergy = this.room.storage ? this.room.storage.store[RESOURCE_ENERGY] : this.room.energyAvailable;
     this.room.memory.energyLevel = storedEnergy;
     this.room.memory.lowEnergyMode = storedEnergy < this.room.memory.energyThreshold;
+  }
+
+  private checkSafeMode(): void {
+    const controller = this.room.controller;
+    if (!controller || !controller.my) {
+      return;
+    }
+    if (this.room.memory.defcon < 2) {
+      return;
+    }
+    if (controller.safeMode || controller.safeModeCooldown || controller.safeModeAvailable <= 0) {
+      return;
+    }
+
+    const activeTowers = this.room.find<StructureTower>(FIND_MY_STRUCTURES, {
+      filter: (s): s is StructureTower => s.structureType === STRUCTURE_TOWER && s.store[RESOURCE_ENERGY] >= 10
+    });
+    const defenders = this.room.find(FIND_MY_CREEPS, {
+      filter: c => c.memory.role === "defender"
+    });
+    const spawns = this.room.find(FIND_MY_SPAWNS);
+    const hostiles = this.room.find(FIND_HOSTILE_CREEPS);
+
+    const spawnCriticallyThreatened =
+      spawns.some(s => s.hits < s.hitsMax * 0.8) ||
+      hostiles.some(h => spawns.some(s => s.pos.inRangeTo(h.pos, 3)));
+
+    if ((activeTowers.length === 0 && defenders.length === 0) || spawnCriticallyThreatened) {
+      const result = controller.activateSafeMode();
+      if (result === OK) {
+        console.log(`[DEFCON ${this.room.memory.defcon}] Activated Safe Mode in ${this.room.name}!`);
+      }
+    }
   }
 
   private runTowers(): void {
@@ -109,11 +162,21 @@ export class RoomManager {
     const energyText = `Energy: ${this.room.energyAvailable}/${this.room.energyCapacityAvailable}`;
     const counts: RoleTargets = this.spawnManager.getRoleCounts();
     const targets: RoleTargets = this.spawnManager.getRoleTargets();
-    const creepsText = `H:${counts.harvester}/${targets.harvester} Ha:${counts.hauler}/${targets.hauler} U:${counts.upgrader}/${targets.upgrader} B:${counts.builder}/${targets.builder}`;
+    const defPart = counts.defender > 0 || targets.defender > 0 ? ` D:${counts.defender}/${targets.defender}` : "";
+    const creepsText = `H:${counts.harvester}/${targets.harvester} Ha:${counts.hauler}/${targets.hauler} U:${counts.upgrader}/${targets.upgrader} B:${counts.builder}/${targets.builder}${defPart}`;
 
     const style: TextStyle = { align: "left", color: "#ffffff", font: 0.65, opacity: 0.85 };
     visual.text(`${this.room.name} | ${rclText}`, 1, 1, style);
     visual.text(energyText, 1, 1.8, style);
     visual.text(creepsText, 1, 2.6, style);
+
+    if (this.room.memory.defcon > 0) {
+      visual.text(`DEFCON ${this.room.memory.defcon}`, 1, 3.4, {
+        align: "left",
+        color: "#ff4444",
+        font: 0.7,
+        opacity: 0.95
+      });
+    }
   }
 }

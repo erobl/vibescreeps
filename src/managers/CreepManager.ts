@@ -1,5 +1,6 @@
 import { Builder } from "creeps/Builder";
 import { CreepJob } from "creeps/CreepJob";
+import { Defender } from "creeps/Defender";
 import { Harvester } from "creeps/Harvester";
 import { Hauler } from "creeps/Hauler";
 import { Upgrader } from "creeps/Upgrader";
@@ -42,6 +43,8 @@ export class CreepManager {
         return new Upgrader(creep);
       case "builder":
         return new Builder(creep);
+      case "defender":
+        return new Defender(creep);
       default:
         return null;
     }

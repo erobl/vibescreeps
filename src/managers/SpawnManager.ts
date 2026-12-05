@@ -5,6 +5,7 @@ export interface RoleTargets {
   hauler: number;
   upgrader: number;
   builder: number;
+  defender: number;
 }
 
 export class SpawnManager {
@@ -39,8 +40,10 @@ export class SpawnManager {
         break;
       }
 
-      const isEmergency = counts.harvester === 0 && nextRole === "harvester";
-      const budget = isEmergency ? Math.max(200, this.room.energyAvailable) : this.room.energyCapacityAvailable;
+      const isEmergencyHarvester = counts.harvester === 0 && nextRole === "harvester";
+      const isEmergencyDefender = nextRole === "defender" && this.room.energyAvailable >= 190;
+      const isEmergency = isEmergencyHarvester || isEmergencyDefender;
+      const budget = isEmergency ? this.room.energyAvailable : this.room.energyCapacityAvailable;
 
       if (this.room.energyAvailable < budget && !isEmergency) {
         // Wait for extensions/spawn to fill up before spawning a full-sized creep
@@ -73,6 +76,7 @@ export class SpawnManager {
   public getRoleCounts(): RoleTargets {
     const counts: RoleTargets = {
       builder: 0,
+      defender: 0,
       harvester: 0,
       hauler: 0,
       upgrader: 0
@@ -96,7 +100,8 @@ export class SpawnManager {
     const hasConstructionSites = this.room.find(FIND_CONSTRUCTION_SITES).length > 0;
     const rcl = this.room.controller ? this.room.controller.level : 1;
 
-    const harvesterTarget = sourceContainers.length > 0 ? Math.max(sources.length, sourceContainers.length) : Math.max(2, sources.length);
+    const harvesterTarget =
+      sourceContainers.length > 0 ? Math.max(sources.length, sourceContainers.length) : Math.max(2, sources.length);
     const haulerTarget = sourceContainers.length > 0 ? Math.max(1, sourceContainers.length) : 0;
 
     let upgraderTarget = 2;
@@ -108,8 +113,16 @@ export class SpawnManager {
 
     const builderTarget = hasConstructionSites ? 2 : 0;
 
+    // Spawn defenders when hostiles are present and no active tower with energy can handle them
+    const hostiles = this.room.find(FIND_HOSTILE_CREEPS);
+    const activeTowers = this.room.find<StructureTower>(FIND_MY_STRUCTURES, {
+      filter: (s): s is StructureTower => s.structureType === STRUCTURE_TOWER && s.store[RESOURCE_ENERGY] >= 10
+    });
+    const defenderTarget = hostiles.length > 0 && activeTowers.length === 0 ? Math.min(2, hostiles.length) : 0;
+
     return {
       builder: builderTarget,
+      defender: defenderTarget,
       harvester: harvesterTarget,
       hauler: haulerTarget,
       upgrader: upgraderTarget
@@ -117,7 +130,11 @@ export class SpawnManager {
   }
 
   private pickNextRole(counts: RoleTargets, targets: RoleTargets): CreepRole | null {
-    const priority: CreepRole[] = ["harvester", "hauler", "upgrader", "builder"];
+    // Always recover from 0 harvesters first, then prioritize defense before normal economy
+    if (counts.harvester === 0 && targets.harvester > 0) {
+      return "harvester";
+    }
+    const priority: CreepRole[] = ["defender", "harvester", "hauler", "upgrader", "builder"];
     for (const role of priority) {
       if (counts[role] < targets[role]) {
         return role;
@@ -159,6 +176,37 @@ export class SpawnManager {
   }
 
   public static buildBody(role: CreepRole, energyBudget: number, isStaticHarvester = false): BodyPartConstant[] {
+    if (role === "defender") {
+      if (energyBudget < 190) {
+        return [];
+      }
+      const defBody: BodyPartConstant[] = [];
+      let defRemaining = energyBudget;
+
+      // Add up to 2 TOUGH+MOVE pairs upfront when budget allows (60 energy each)
+      if (defRemaining >= 320) {
+        defBody.push(TOUGH, MOVE);
+        defRemaining -= 60;
+      }
+      if (defRemaining >= 520) {
+        defBody.push(TOUGH, MOVE);
+        defRemaining -= 60;
+      }
+
+      // Fill remaining budget with ATTACK+MOVE pairs (130 energy each), capped at 20 parts
+      while (defRemaining >= 130 && defBody.length + 2 <= 20) {
+        defBody.push(ATTACK, MOVE);
+        defRemaining -= 130;
+      }
+
+      // If budget was 190-259, add a TOUGH+MOVE to pair with the single ATTACK+MOVE
+      if (defBody.length === 2 && defRemaining >= 60) {
+        defBody.unshift(TOUGH, MOVE);
+      }
+
+      return defBody;
+    }
+
     if (energyBudget < 200) {
       return [];
     }

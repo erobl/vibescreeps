@@ -7,6 +7,8 @@ describe("SpawnManager.buildBody", () => {
     (global as any).WORK = "work";
     (global as any).CARRY = "carry";
     (global as any).MOVE = "move";
+    (global as any).ATTACK = "attack";
+    (global as any).TOUGH = "tough";
   });
 
   it("returns empty body if energy is below 200", () => {
@@ -36,5 +38,23 @@ describe("SpawnManager.buildBody", () => {
   it("scales hauler as CARRY/MOVE pairs up to 16 parts", () => {
     assert.deepEqual(SpawnManager.buildBody("hauler", 300), ["carry", "move", "carry", "move", "carry", "move"]);
     assert.equal(SpawnManager.buildBody("hauler", 5000).length, 16);
+  });
+
+  it("builds defender bodies across RCL 1 and higher budgets", () => {
+    assert.deepEqual(SpawnManager.buildBody("defender", 150), []);
+    assert.deepEqual(SpawnManager.buildBody("defender", 200), ["tough", "move", "attack", "move"]);
+    assert.deepEqual(SpawnManager.buildBody("defender", 300), ["attack", "move", "attack", "move"]);
+    assert.deepEqual(SpawnManager.buildBody("defender", 600), [
+      "tough",
+      "move",
+      "tough",
+      "move",
+      "attack",
+      "move",
+      "attack",
+      "move",
+      "attack",
+      "move"
+    ]);
   });
 });

@@ -75,9 +75,10 @@ Goal: Transition from slow mobile workers to an efficient container-mining econo
   - Priority 1: Attack hostile creeps (`FIND_HOSTILE_CREEPS`).
   - Priority 2: Heal damaged friendly creeps (`FIND_MY_CREEPS`).
   - Priority 3: Repair decaying structures (containers, roads, ramparts/walls up to a 50k hit-point cap when tower energy > 50%).
-- [ ] **Wire up `defcon` active defense**:
-  - Hostile scanning & `room.memory.defcon` / `Memory.defcon` updates are wired up.
-  - Still to add: trigger safe mode (`room.controller.activateSafeMode()`) if hostiles breach critical structures, and spawn a `Defender` creep if hostiles appear before towers are built (RCL 1–2).
+- [x] **Wire up `defcon` active defense**:
+  - Hostile scanning & tiered `room.memory.defcon` (`0` safe, `1` hostiles present, `2` spawn/base threatened).
+  - Automatic Safe Mode activation (`room.controller.activateSafeMode()`) when `defcon >= 2` and no active defenses can stop the threat.
+  - `Defender` creep role spawned automatically when hostiles appear and no active towers exist.
 
 ---
 
