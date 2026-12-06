@@ -7,7 +7,7 @@ declare global {
     uuid: number;
     log: Record<string, unknown>;
     defcon: number;
-    roomqueue: number[];
+    roomqueue: string[];
     stats: Record<string, any>;
   }
 
@@ -53,9 +53,21 @@ declare global {
   namespace NodeJS {
     interface Global {
       log: any;
+      expand: (roomName: string) => string;
     }
   }
 }
+
+global.expand = (roomName: string): string => {
+  if (!Memory.roomqueue) {
+    Memory.roomqueue = [];
+  }
+  if (!Memory.roomqueue.includes(roomName)) {
+    Memory.roomqueue.push(roomName);
+    return `Queued ${roomName} for expansion.`;
+  }
+  return `${roomName} is already in Memory.roomqueue.`;
+};
 
 // When compiling TS to JS and bundling with rollup, the line numbers and file names in error messages change
 // This utility uses source maps to get the line numbers and file names of the original, TS source code

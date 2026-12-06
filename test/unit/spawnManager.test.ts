@@ -101,4 +101,9 @@ describe("SpawnManager.buildBody", () => {
     const bigBuilder = SpawnManager.buildBody("builder", 1800, { hasStorage: true, storageEnergy: 80000, rcl: 5 });
     assert.equal(bigBuilder.length, 24);
   });
+
+  it("builds expansion bodies (claimer and pioneer)", () => {
+    assert.deepEqual(SpawnManager.buildBody("claimer", 750), ["claim", "move", "move", "move"]);
+    assert.equal(SpawnManager.buildBody("pioneer", 1300).length, 18);
+  });
 });

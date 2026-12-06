@@ -22,6 +22,7 @@ export class RoomPlanner {
 
     const spawns = this.room.find(FIND_MY_SPAWNS);
     if (spawns.length === 0) {
+      this.planInitialSpawn(controller);
       return;
     }
     const spawn = spawns[0];
@@ -96,6 +97,66 @@ export class RoomPlanner {
     // 7. Roads from spawn to sources and controller (RCL 2+)
     if (rcl >= 2) {
       this.planCoreRoads(spawn, controller, activeSites);
+    }
+  }
+
+  private planInitialSpawn(controller: StructureController): void {
+    const existingSpawnSite = this.room.find(FIND_CONSTRUCTION_SITES, {
+      filter: s => s.structureType === STRUCTURE_SPAWN
+    });
+    if (existingSpawnSite.length > 0) {
+      return;
+    }
+
+    const sources = this.room.find(FIND_SOURCES);
+    const points: RoomPosition[] = [...sources.map(s => s.pos), controller.pos];
+    const centerX = Math.round(points.reduce((sum, p) => sum + p.x, 0) / points.length);
+    const centerY = Math.round(points.reduce((sum, p) => sum + p.y, 0) / points.length);
+    const terrain = this.room.getTerrain();
+
+    let bestX = -1;
+    let bestY = -1;
+    let bestScore = Number.MAX_SAFE_INTEGER;
+
+    for (let radius = 0; radius <= 12; radius++) {
+      for (let dx = -radius; dx <= radius; dx++) {
+        for (let dy = -radius; dy <= radius; dy++) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) !== radius) {
+            continue;
+          }
+          const x = centerX + dx;
+          const y = centerY + dy;
+          if (x < 6 || x > 43 || y < 6 || y > 43) {
+            continue;
+          }
+          if (!this.isBuildableTile(x, y, true)) {
+            continue;
+          }
+          if (sources.some(s => s.pos.inRangeTo(x, y, 3)) || controller.pos.inRangeTo(x, y, 3)) {
+            continue;
+          }
+          // Require wide open space (all 8 neighbors walkable) so base has plenty of room
+          if (this.countWalkableNeighbors(x, y, terrain) < 8) {
+            continue;
+          }
+          const score =
+            sources.reduce((sum, s) => sum + s.pos.getRangeTo(x, y), 0) * 2 + controller.pos.getRangeTo(x, y);
+          if (score < bestScore) {
+            bestScore = score;
+            bestX = x;
+            bestY = y;
+          }
+        }
+      }
+      if (bestX !== -1) {
+        break;
+      }
+    }
+
+    if (bestX !== -1) {
+      const spawnIndex = Object.keys(Game.spawns).length + 1;
+      const spawnName = `Spawn${spawnIndex}_${this.room.name}`;
+      this.room.createConstructionSite(bestX, bestY, STRUCTURE_SPAWN, spawnName);
     }
   }
 

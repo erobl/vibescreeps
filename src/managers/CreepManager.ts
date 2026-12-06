@@ -1,8 +1,10 @@
 import { Builder } from "creeps/Builder";
+import { Claimer } from "creeps/Claimer";
 import { CreepJob } from "creeps/CreepJob";
 import { Defender } from "creeps/Defender";
 import { Harvester } from "creeps/Harvester";
 import { Hauler } from "creeps/Hauler";
+import { Pioneer } from "creeps/Pioneer";
 import { RemoteHarvester } from "creeps/RemoteHarvester";
 import { RemoteHauler } from "creeps/RemoteHauler";
 import { Reserver } from "creeps/Reserver";
@@ -57,6 +59,10 @@ export class CreepManager {
         return new RemoteHarvester(creep);
       case "remoteHauler":
         return new RemoteHauler(creep);
+      case "claimer":
+        return new Claimer(creep);
+      case "pioneer":
+        return new Pioneer(creep);
       default:
         return null;
     }

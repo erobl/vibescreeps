@@ -97,8 +97,8 @@ export class SpawnManager {
         continue;
       }
 
-      // Home economy is fully staffed: handle remote mining once RCL 4 + Storage are online
-      const remoteOrder = this.pickNextRemoteOrder();
+      // Home economy is fully staffed: handle expansion claims first, then remote mining
+      const remoteOrder = this.pickNextExpansionOrder() ?? this.pickNextRemoteOrder();
       if (!remoteOrder) {
         break;
       }
@@ -241,6 +241,57 @@ export class SpawnManager {
     return null;
   }
 
+  private pickNextExpansionOrder(): RemoteSpawnOrder | null {
+    const rcl = this.room.controller ? this.room.controller.level : 0;
+    if (rcl < 4 || !this.room.storage || this.room.memory.defcon > 0) {
+      return null;
+    }
+
+    const queue = Memory.roomqueue;
+    if (!Array.isArray(queue) || queue.length === 0) {
+      return null;
+    }
+
+    const ownedCount = Object.values(Game.rooms).filter(r => r.controller && r.controller.my).length;
+
+    for (let i = 0; i < queue.length; i++) {
+      const targetName = queue[i];
+      if (!targetName || Game.map.getRoomLinearDistance(this.room.name, targetName) > 6) {
+        continue;
+      }
+
+      const targetRoom = Game.rooms[targetName];
+      const isOwned = Boolean(targetRoom && targetRoom.controller && targetRoom.controller.my);
+
+      if (!isOwned) {
+        if (ownedCount >= Game.gcl.level) {
+          continue;
+        }
+        if (this.countRemoteCreeps("claimer", targetName) === 0) {
+          return { role: "claimer", targetRoom: targetName };
+        }
+        return null;
+      }
+
+      // Room is owned: check if expansion bootstrap is complete (has Spawn and RCL >= 2)
+      const hasSpawn = targetRoom.find(FIND_MY_SPAWNS).length > 0;
+      const targetRcl = targetRoom.controller ? targetRoom.controller.level : 1;
+      if (hasSpawn && targetRcl >= 2) {
+        queue.splice(i, 1);
+        i -= 1;
+        continue;
+      }
+
+      // Send up to 2 Pioneers to build Spawn and bootstrap to RCL 2
+      if (this.countRemoteCreeps("pioneer", targetName, true) < 2) {
+        return { role: "pioneer", targetRoom: targetName };
+      }
+      return null;
+    }
+
+    return null;
+  }
+
   private pickNextRemoteOrder(): RemoteSpawnOrder | null {
     const rcl = this.room.controller ? this.room.controller.level : 0;
     // Gate remote mining until RCL 4 + Storage are built, home room is safe, and storage isn't nearly full
@@ -374,6 +425,29 @@ export class SpawnManager {
 
     if (role === "scout") {
       return energyBudget >= 50 ? [MOVE] : [];
+    }
+
+    if (role === "claimer") {
+      if (energyBudget >= 750) {
+        return [CLAIM, MOVE, MOVE, MOVE];
+      }
+      if (energyBudget >= 650) {
+        return [CLAIM, MOVE];
+      }
+      return [];
+    }
+
+    if (role === "pioneer") {
+      if (energyBudget < 400) {
+        return [];
+      }
+      const pBody: BodyPartConstant[] = [];
+      let pRem = energyBudget;
+      while (pRem >= 200 && pBody.length + 3 <= 18) {
+        pBody.push(WORK, CARRY, MOVE);
+        pRem -= 200;
+      }
+      return pBody;
     }
 
     if (role === "reserver") {

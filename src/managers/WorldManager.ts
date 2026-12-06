@@ -3,7 +3,7 @@ import { RoomManager } from "managers/RoomManager";
 
 export class WorldManager {
   public defcon: number;
-  public roomqueue: number[];
+  public roomqueue: string[];
 
   public constructor() {
     this.defcon = Memory.defcon ?? 0;

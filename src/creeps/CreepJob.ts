@@ -9,7 +9,9 @@ export type CreepRole =
   | "scout"
   | "reserver"
   | "remoteHarvester"
-  | "remoteHauler";
+  | "remoteHauler"
+  | "claimer"
+  | "pioneer";
 
 export abstract class CreepJob {
   public creep: Creep;

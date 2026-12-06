@@ -106,7 +106,7 @@ Goal: Stabilize economy with `StructureStorage`, reduce manual flag/site placeme
 Goal: Grow into a multi-room empire.
 
 - [x] **Remote Mining (RCL 4+ Storage-gated)**: Implemented `Scout`, `Reserver`, `RemoteHarvester`, `RemoteHauler`, and remote `Defender` dispatch (auto-activates once RCL 4 + Storage are online).
-- [ ] **Multi-Room Claiming (`roomqueue`)**: Use `Memory.roomqueue` to queue new rooms to claim with a `Claimer` and bootstrap with remote `Pioneer` builders from a parent room.
+- [x] **Multi-Room Claiming (`roomqueue`)**: Implemented `Claimer`, `Pioneer`, `RoomPlanner.planInitialSpawn`, and `global.expand(roomName)` via `Memory.roomqueue`.
 - [ ] **Minerals, Labs & Terminal (RCL 6+)**:
   - Build `Extractor` + mineral harvester (Zynthium `Z` in `W29S22`).
   - Add `Terminal` trading/balancing between owned rooms and basic lab reactions/boosts.
