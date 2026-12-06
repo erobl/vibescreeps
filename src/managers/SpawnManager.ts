@@ -59,13 +59,10 @@ export class SpawnManager {
       const nextHomeRole = this.pickNextRole(counts, targets);
       if (nextHomeRole) {
         const isEmergencyHarvester = counts.harvester === 0 && nextHomeRole === "harvester";
+        const isEmergencyHauler = counts.hauler === 0 && targets.hauler > 0 && nextHomeRole === "hauler";
         const isEmergencyDefender = nextHomeRole === "defender" && this.room.energyAvailable >= 190;
-        const isEmergency = isEmergencyHarvester || isEmergencyDefender;
+        const isEmergency = isEmergencyHarvester || isEmergencyHauler || isEmergencyDefender;
         const budget = isEmergency ? this.room.energyAvailable : this.room.energyCapacityAvailable;
-
-        if (this.room.energyAvailable < budget && !isEmergency) {
-          break;
-        }
 
         const isStaticHarvester =
           nextHomeRole === "harvester" && !isEmergency && targets.hauler > 0 && counts.hauler > 0;
@@ -76,7 +73,8 @@ export class SpawnManager {
           rcl: controller ? controller.level : 1,
           storageEnergy: this.room.storage ? this.room.storage.store[RESOURCE_ENERGY] : 0
         });
-        if (body.length === 0) {
+        const homeBodyCost = this.calculateBodyCost(body);
+        if (body.length === 0 || this.room.energyAvailable < homeBodyCost) {
           break;
         }
 
@@ -227,9 +225,12 @@ export class SpawnManager {
   }
 
   private pickNextRole(counts: RoleTargets, targets: RoleTargets): keyof RoleTargets | null {
-    // Always recover from 0 harvesters first, then prioritize defense before normal economy
+    // Always recover from 0 harvesters or 0 haulers first so energy flow can never deadlock
     if (counts.harvester === 0 && targets.harvester > 0) {
       return "harvester";
+    }
+    if (counts.hauler === 0 && targets.hauler > 0) {
+      return "hauler";
     }
     const priority: (keyof RoleTargets)[] = ["defender", "harvester", "hauler", "upgrader", "builder"];
     for (const role of priority) {
