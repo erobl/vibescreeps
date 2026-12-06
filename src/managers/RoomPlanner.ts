@@ -172,44 +172,93 @@ export class RoomPlanner {
     const sources = this.room.find(FIND_SOURCES);
     const controller = this.room.controller;
 
-    for (let radius = 2; radius <= 10 && remaining > 0 && sites < MAX_CONCURRENT_SITES; radius++) {
-      for (let dx = -radius; dx <= radius && remaining > 0 && sites < MAX_CONCURRENT_SITES; dx++) {
-        for (let dy = -radius; dy <= radius && remaining > 0 && sites < MAX_CONCURRENT_SITES; dy++) {
-          if (Math.max(Math.abs(dx), Math.abs(dy)) !== radius) {
-            continue;
-          }
-          // Checkerboard pattern guarantees walkable corridors between every structure
-          if ((dx + dy) % 2 !== 0) {
-            continue;
-          }
+    // BFS flood-fill from spawn along walkable tiles so structures stay clustered by actual walking distance
+    const maxWalkDist = 14;
+    const visited = new Set<number>();
+    const queue: { x: number; y: number; dist: number }[] = [{ dist: 0, x: spawn.pos.x, y: spawn.pos.y }];
+    visited.add(spawn.pos.y * 50 + spawn.pos.x);
 
-          const x = spawn.pos.x + dx;
-          const y = spawn.pos.y + dy;
-          if (x <= 2 || x >= 47 || y <= 2 || y >= 47) {
-            continue;
-          }
-          if (terrain.get(x, y) === TERRAIN_MASK_WALL) {
-            continue;
-          }
-          if (!this.isBuildableTile(x, y, true)) {
-            continue;
-          }
-          if (sources.some(s => s.pos.inRangeTo(x, y, 2))) {
-            continue;
-          }
-          if (controller && controller.pos.inRangeTo(x, y, 2)) {
-            continue;
-          }
+    const openCandidates: { x: number; y: number }[] = [];
+    const fallbackCandidates: { x: number; y: number }[] = [];
 
-          if (this.room.createConstructionSite(x, y, structureType) === OK) {
-            remaining -= 1;
-            sites += 1;
+    let head = 0;
+    while (head < queue.length) {
+      const curr = queue[head++];
+
+      if (curr.dist >= 2 && ((curr.x - spawn.pos.x) + (curr.y - spawn.pos.y)) % 2 === 0) {
+        const validTile =
+          curr.x >= 3 &&
+          curr.x <= 46 &&
+          curr.y >= 3 &&
+          curr.y <= 46 &&
+          this.isBuildableTile(curr.x, curr.y, true) &&
+          !sources.some(s => s.pos.inRangeTo(curr.x, curr.y, 2)) &&
+          !(controller && controller.pos.inRangeTo(curr.x, curr.y, 2));
+
+        if (validTile) {
+          const openNeighbors = this.countWalkableNeighbors(curr.x, curr.y, terrain);
+          if (openNeighbors >= 5) {
+            openCandidates.push({ x: curr.x, y: curr.y });
+          } else if (openNeighbors >= 4) {
+            fallbackCandidates.push({ x: curr.x, y: curr.y });
           }
+        }
+      }
+
+      if (curr.dist >= maxWalkDist) {
+        continue;
+      }
+
+      for (let dx = -1; dx <= 1; dx++) {
+        for (let dy = -1; dy <= 1; dy++) {
+          if (dx === 0 && dy === 0) {
+            continue;
+          }
+          const nx = curr.x + dx;
+          const ny = curr.y + dy;
+          if (nx <= 1 || nx >= 48 || ny <= 1 || ny >= 48) {
+            continue;
+          }
+          const key = ny * 50 + nx;
+          if (visited.has(key)) {
+            continue;
+          }
+          if (terrain.get(nx, ny) === TERRAIN_MASK_WALL) {
+            continue;
+          }
+          visited.add(key);
+          queue.push({ dist: curr.dist + 1, x: nx, y: ny });
         }
       }
     }
 
+    const candidates = openCandidates.concat(fallbackCandidates);
+    for (const pos of candidates) {
+      if (remaining <= 0 || sites >= MAX_CONCURRENT_SITES) {
+        break;
+      }
+      if (this.room.createConstructionSite(pos.x, pos.y, structureType) === OK) {
+        remaining -= 1;
+        sites += 1;
+      }
+    }
+
     return sites;
+  }
+
+  private countWalkableNeighbors(x: number, y: number, terrain: RoomTerrain): number {
+    let count = 0;
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dy = -1; dy <= 1; dy++) {
+        if (dx === 0 && dy === 0) {
+          continue;
+        }
+        if (terrain.get(x + dx, y + dy) !== TERRAIN_MASK_WALL) {
+          count += 1;
+        }
+      }
+    }
+    return count;
   }
 
   private planCoreRoads(spawn: StructureSpawn, controller: StructureController, activeSites: number): number {
