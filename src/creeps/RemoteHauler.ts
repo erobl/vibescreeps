@@ -1,4 +1,5 @@
 import { CreepJob } from "creeps/CreepJob";
+import { RoomCache } from "utils/RoomCache";
 
 export class RemoteHauler extends CreepJob {
   public run(): void {
@@ -32,7 +33,17 @@ export class RemoteHauler extends CreepJob {
         return;
       }
 
-      this.acquireEnergy(false);
+      const cache = RoomCache.get(this.creep.room);
+      if (cache.droppedEnergy.length > 0 || cache.tombstonesWithEnergy.length > 0 || cache.energyStructures.length > 0) {
+        this.acquireEnergy(false);
+        return;
+      }
+
+      // No energy to pick up yet: move off the border and stage near the remote source
+      const waitTarget = cache.sources.length > 0 ? cache.sources[0].pos : new RoomPosition(25, 25, targetRoom);
+      if (!this.creep.pos.inRangeTo(waitTarget, 3) || this.isOnRoomEdge()) {
+        this.moveToTarget(waitTarget, "#ffaa00", 3);
+      }
       return;
     }
 
@@ -54,5 +65,10 @@ export class RemoteHauler extends CreepJob {
     }
 
     this.deliverEnergyToSpawnsAndTowers();
+  }
+
+  private isOnRoomEdge(): boolean {
+    const { x, y } = this.creep.pos;
+    return x === 0 || x === 49 || y === 0 || y === 49;
   }
 }
