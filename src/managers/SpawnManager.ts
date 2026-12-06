@@ -289,7 +289,7 @@ export class SpawnManager {
         return { role: "remoteHarvester", targetRoom: remoteName };
       }
 
-      const desiredHaulers = Math.max(1, intel.sources);
+      const desiredHaulers = Math.max(2, intel.sources * 2);
       if (this.countRemoteCreeps("remoteHauler", remoteName, true) < desiredHaulers) {
         return { role: "remoteHauler", targetRoom: remoteName };
       }
@@ -466,7 +466,7 @@ export class SpawnManager {
     }
 
     if (role === "hauler" || role === "remoteHauler") {
-      const haulerMaxParts = role === "remoteHauler" ? 20 : 16;
+      const haulerMaxParts = role === "remoteHauler" ? 26 : 16;
       while (remaining >= 100 && body.length + 2 <= haulerMaxParts) {
         body.push(CARRY, MOVE);
         remaining -= 100;

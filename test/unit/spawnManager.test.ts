@@ -75,7 +75,7 @@ describe("SpawnManager.buildBody", () => {
       "move",
       "move"
     ]);
-    assert.equal(SpawnManager.buildBody("remoteHauler", 1300).length, 20);
+    assert.equal(SpawnManager.buildBody("remoteHauler", 1300).length, 26);
   });
 
   it("scales upgrader and builder bodies based on storage energy", () => {
