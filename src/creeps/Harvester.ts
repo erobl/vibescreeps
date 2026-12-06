@@ -96,6 +96,18 @@ export class Harvester extends CreepJob {
       return;
     }
 
+    // At RCL 6+, if a Source Link is adjacent and we have CARRY capacity, deposit directly into the link
+    if (this.creep.store.getCapacity(RESOURCE_ENERGY) > 0 && this.creep.store.getFreeCapacity(RESOURCE_ENERGY) === 0) {
+      const cache = RoomCache.get(this.creep.room);
+      const adjacentLink = cache.links.find(
+        l => l.pos.inRangeTo(this.creep.pos, 1) && l.store.getFreeCapacity(RESOURCE_ENERGY) > 0
+      );
+      if (adjacentLink) {
+        this.creep.transfer(adjacentLink, RESOURCE_ENERGY);
+        return;
+      }
+    }
+
     this.creep.harvest(source);
   }
 

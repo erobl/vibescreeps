@@ -91,8 +91,8 @@ Goal: Stabilize economy with `StructureStorage`, reduce manual flag/site placeme
     - Healthy storage (`50,000 – 200,000`): spawn `WORK`-heavy upgraders (`8–12 WORK`) and larger builders (up to 24 parts).
     - Overflowing storage (`> 250,000`): spawn up to 4 heavy upgraders (`15 WORK` cap at RCL 8) and pause remote harvesting if storage > `750,000`.
   - Updated `Upgrader` to prefer withdrawing from the controller container (within range 3 of controller) so upgraders spend 0 ticks walking.
-- [ ] **Link network (RCL 5+)**:
-  - Place links next to sources, storage, and controller; transfer energy via links to cut hauler CPU and carry-part costs.
+- [x] **Link network (RCL 5+)**:
+  - Auto-places Controller Link, Storage Link, and RCL 6+ Source Links in `RoomPlanner`, beams energy automatically via `LinkManager`, and integrates with `Upgrader`, `Hauler`, and RCL 6+ `Harvester`.
 - [x] **Automated Construction / Room Planning (v1)**:
   - Implemented `RoomPlanner` to auto-place source containers, checkerboard extensions, towers, controller container, storage, and core roads.
   - [ ] Later: perimeter walls/ramparts planner (before Respawn Zone opens Jan 11, 2027) and RCL 6+ labs/terminal/extractor placement.

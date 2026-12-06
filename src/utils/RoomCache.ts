@@ -6,6 +6,7 @@ export interface RoomSnapshot {
   spawns: StructureSpawn[];
   extensions: StructureExtension[];
   towers: StructureTower[];
+  links: StructureLink[];
   containers: StructureContainer[];
   sourceContainers: StructureContainer[];
   constructionSites: ConstructionSite[];
@@ -47,6 +48,7 @@ export class RoomCache {
     const spawns: StructureSpawn[] = [];
     const extensions: StructureExtension[] = [];
     const towers: StructureTower[] = [];
+    const links: StructureLink[] = [];
     const spawnOrExtNeedingEnergy: (StructureSpawn | StructureExtension)[] = [];
     const towersNeedingEnergy: StructureTower[] = [];
 
@@ -66,6 +68,8 @@ export class RoomCache {
         if (s.store.getFreeCapacity(RESOURCE_ENERGY) > 200) {
           towersNeedingEnergy.push(s);
         }
+      } else if (s.structureType === STRUCTURE_LINK) {
+        links.push(s);
       }
     }
 
@@ -112,6 +116,7 @@ export class RoomCache {
       extensions,
       hasHaulers,
       hostiles,
+      links,
       myStructures,
       sourceContainers,
       sources,

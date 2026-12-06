@@ -1,4 +1,5 @@
 import { CreepJob } from "creeps/CreepJob";
+import { LinkManager } from "managers/LinkManager";
 import { RoomCache } from "utils/RoomCache";
 
 export class Hauler extends CreepJob {
@@ -17,6 +18,28 @@ export class Hauler extends CreepJob {
     }
 
     const cache = RoomCache.get(this.creep.room);
+
+    // If a Storage Link + Controller Link network exists, feed Storage Link so it beams energy straight to upgraders
+    if (cache.links.length >= 2) {
+      const { controllerLink, storageLink } = LinkManager.classifyLinks(
+        cache.links,
+        this.creep.room.controller,
+        this.creep.room.storage,
+        cache.sources
+      );
+      if (
+        storageLink &&
+        controllerLink &&
+        controllerLink.store[RESOURCE_ENERGY] < 400 &&
+        storageLink.store.getFreeCapacity(RESOURCE_ENERGY) > 0
+      ) {
+        if (this.creep.transfer(storageLink, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {
+          this.moveToTarget(storageLink, "#ffffff");
+        }
+        return;
+      }
+    }
+
     const sourceContainerIds = new Set(cache.sourceContainers.map(c => c.id));
     const sinkContainers = cache.containers.filter(
       c => !sourceContainerIds.has(c.id) && c.store.getFreeCapacity(RESOURCE_ENERGY) > 0

@@ -457,6 +457,10 @@ export class SpawnManager {
       }
       if (remaining >= 50) {
         body.push(MOVE);
+        remaining -= 50;
+      }
+      if (rcl >= 6 && remaining >= 50) {
+        body.push(CARRY);
       }
       return body;
     }

@@ -85,7 +85,15 @@ export class RoomPlanner {
       }
     }
 
-    // 6. Roads from spawn to sources and controller (RCL 2+)
+    // 6. Links (RCL 5+): Controller Link -> Storage Link -> Source Links
+    if (rcl >= 5) {
+      activeSites = this.planLinks(spawn, controller, rcl, activeSites);
+      if (activeSites >= MAX_CONCURRENT_SITES) {
+        return;
+      }
+    }
+
+    // 7. Roads from spawn to sources and controller (RCL 2+)
     if (rcl >= 2) {
       this.planCoreRoads(spawn, controller, activeSites);
     }
@@ -259,6 +267,95 @@ export class RoomPlanner {
       }
     }
     return count;
+  }
+
+  private planLinks(
+    spawn: StructureSpawn,
+    controller: StructureController,
+    rcl: number,
+    activeSites: number
+  ): number {
+    let sites = activeSites;
+    const maxLinks = CONTROLLER_STRUCTURES[STRUCTURE_LINK][rcl];
+    const existingLinks = this.room.find(FIND_MY_STRUCTURES, { filter: s => s.structureType === STRUCTURE_LINK });
+    const existingSites = this.room.find(FIND_CONSTRUCTION_SITES, {
+      filter: s => s.structureType === STRUCTURE_LINK
+    });
+    let remaining = maxLinks - (existingLinks.length + existingSites.length);
+    if (remaining <= 0) {
+      return sites;
+    }
+
+    const hasLinkNear = (pos: RoomPosition, range: number): boolean =>
+      existingLinks.some(l => l.pos.inRangeTo(pos, range)) || existingSites.some(s => s.pos.inRangeTo(pos, range));
+
+    // 1. Controller Link (within range 2 of controller, near spawn direction)
+    if (remaining > 0 && sites < MAX_CONCURRENT_SITES && !hasLinkNear(controller.pos, 3)) {
+      const pos = this.findNearbyBuildableTile(controller.pos, 2, spawn.pos);
+      if (pos && this.room.createConstructionSite(pos.x, pos.y, STRUCTURE_LINK) === OK) {
+        remaining -= 1;
+        sites += 1;
+      }
+    }
+
+    // 2. Storage Link (within range 2 of storage, ideally range 1-2 toward spawn)
+    if (remaining > 0 && sites < MAX_CONCURRENT_SITES && this.room.storage && !hasLinkNear(this.room.storage.pos, 2)) {
+      const pos = this.findNearbyBuildableTile(this.room.storage.pos, 2, spawn.pos);
+      if (pos && this.room.createConstructionSite(pos.x, pos.y, STRUCTURE_LINK) === OK) {
+        remaining -= 1;
+        sites += 1;
+      }
+    }
+
+    // 3. Source Links (RCL 6+, adjacent to each source container so static miners can deposit directly)
+    const sources = this.room.find(FIND_SOURCES);
+    for (const source of sources) {
+      if (remaining <= 0 || sites >= MAX_CONCURRENT_SITES) {
+        break;
+      }
+      if (hasLinkNear(source.pos, 2)) {
+        continue;
+      }
+      const containers = source.pos.findInRange<StructureContainer>(FIND_STRUCTURES, 1, {
+        filter: (s): s is StructureContainer => s.structureType === STRUCTURE_CONTAINER
+      });
+      const anchor = containers.length > 0 ? containers[0].pos : source.pos;
+      const pos = this.findNearbyBuildableTile(anchor, 1, spawn.pos);
+      if (pos && this.room.createConstructionSite(pos.x, pos.y, STRUCTURE_LINK) === OK) {
+        remaining -= 1;
+        sites += 1;
+      }
+    }
+
+    return sites;
+  }
+
+  private findNearbyBuildableTile(anchor: RoomPosition, radius: number, toward: RoomPosition): RoomPosition | null {
+    let bestPos: RoomPosition | null = null;
+    let bestDist = Number.MAX_SAFE_INTEGER;
+
+    for (let dx = -radius; dx <= radius; dx++) {
+      for (let dy = -radius; dy <= radius; dy++) {
+        if (dx === 0 && dy === 0) {
+          continue;
+        }
+        const x = anchor.x + dx;
+        const y = anchor.y + dy;
+        if (x <= 2 || x >= 47 || y <= 2 || y >= 47) {
+          continue;
+        }
+        if (!this.isBuildableTile(x, y, true)) {
+          continue;
+        }
+        const dist = toward.getRangeTo(x, y);
+        if (dist < bestDist) {
+          bestDist = dist;
+          bestPos = new RoomPosition(x, y, this.room.name);
+        }
+      }
+    }
+
+    return bestPos;
   }
 
   private planCoreRoads(spawn: StructureSpawn, controller: StructureController, activeSites: number): number {
