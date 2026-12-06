@@ -25,6 +25,10 @@ export class Upgrader extends CreepJob {
       return;
     }
 
+    if (this.needsEmergencySpawnFill() && this.deliverEnergyToSpawnsAndTowers()) {
+      return;
+    }
+
     this.upgradeController();
   }
 }

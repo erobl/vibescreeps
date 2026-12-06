@@ -160,6 +160,27 @@ export abstract class CreepJob {
   }
 
   /**
+   * Returns true if the room's core energy chain (harvesters/haulers) is degraded and Spawn/Extensions need emergency energy.
+   */
+  protected needsEmergencySpawnFill(): boolean {
+    if (this.creep.room.energyAvailable >= Math.min(600, this.creep.room.energyCapacityAvailable)) {
+      return false;
+    }
+    const cache = RoomCache.get(this.creep.room);
+    if (cache.sourceContainers.length > 0 && !cache.hasHaulers) {
+      return true;
+    }
+    let harvesters = 0;
+    for (const name in Game.creeps) {
+      const c = Game.creeps[name];
+      if (c.memory && c.memory.room === this.creep.room.name && c.memory.role === "harvester") {
+        harvesters += 1;
+      }
+    }
+    return harvesters < cache.sources.length;
+  }
+
+  /**
    * Upgrades the room controller.
    */
   protected upgradeController(): void {

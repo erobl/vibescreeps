@@ -10,6 +10,10 @@ export class Builder extends CreepJob {
       return;
     }
 
+    if (this.needsEmergencySpawnFill() && this.deliverEnergyToSpawnsAndTowers()) {
+      return;
+    }
+
     const cache = RoomCache.get(this.creep.room);
 
     const site = this.findPrioritySite(
