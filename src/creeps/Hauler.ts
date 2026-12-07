@@ -70,6 +70,23 @@ export class Hauler extends CreepJob {
       if (sinkContainer && this.creep.transfer(sinkContainer, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {
         this.moveToTarget(sinkContainer, "#ffffff");
       }
+      return;
+    }
+
+    // Early RCL (no Storage or Controller Container yet): act as mobile supply trucks for builders & upgraders
+    const myCreeps = this.creep.room.find(FIND_MY_CREEPS);
+    const hungryBuilders = myCreeps.filter(
+      c => c.memory.role === "builder" && c.store.getFreeCapacity(RESOURCE_ENERGY) >= 25
+    );
+    const hungryUpgraders = myCreeps.filter(
+      c => c.memory.role === "upgrader" && c.store.getFreeCapacity(RESOURCE_ENERGY) >= 25
+    );
+    const recipients = hungryBuilders.length > 0 ? hungryBuilders : hungryUpgraders;
+    if (recipients.length > 0) {
+      const recipient = this.creep.pos.findClosestByRange(recipients);
+      if (recipient && this.creep.transfer(recipient, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {
+        this.moveToTarget(recipient, "#ffffff");
+      }
     }
   }
 
