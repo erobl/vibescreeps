@@ -88,4 +88,35 @@ describe("WallPlanner.computeExitWallPlan", () => {
     assert.isTrue(coords.has("10,15"));
     assert.isTrue(coords.has("11,15"));
   });
+
+  it("minimizes ramparts by routing nearby exits through a single shared gate", () => {
+    // Two nearby north exits (x=18..21 and x=24..27 at y=0) separated by a 2-tile rock pillar.
+    // Rock wall at y=15 has two 1-tile chokes (x=10 and x=22). Shortest path from (22,25) should
+    // open ONLY 1 rampart at (22,15) and leave (10,15) as a solid zero-decay wall.
+    const terrain = {
+      get(x: number, y: number): number {
+        if (y === 0 && ((x >= 18 && x <= 21) || (x >= 24 && x <= 27))) {
+          return 0;
+        }
+        if (x === 0 || x === 49 || y === 0 || y === 49) {
+          return 1;
+        }
+        if (y === 15 && x !== 10 && x !== 22) {
+          return 1;
+        }
+        return 0;
+      }
+    };
+
+    const tiles = WallPlanner.computeMinCutWallPlan(terrain, [{ pad: 3, x: 22, y: 25 }], { x: 22, y: 25 });
+    const ramparts = tiles.filter(t => t.type === "rampart");
+    const walls = tiles.filter(t => t.type === "wall");
+    assert.equal(tiles.length, 2);
+    assert.equal(ramparts.length, 1);
+    assert.equal(walls.length, 1);
+    assert.equal(ramparts[0].x, 22);
+    assert.equal(ramparts[0].y, 15);
+    assert.equal(walls[0].x, 10);
+    assert.equal(walls[0].y, 15);
+  });
 });

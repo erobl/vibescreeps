@@ -38,19 +38,15 @@ export class WallPlanner {
 
     const terrain = this.room.getTerrain();
     const protectedSeeds = this.getProtectedSeeds();
-    const tiles =
-      protectedSeeds.length > 0
-        ? WallPlanner.computeMinCutWallPlan(terrain, protectedSeeds)
-        : WallPlanner.computeExitWallPlan(terrain);
-
-    // Promote any planned tile that already has a road to a rampart gate
     const roads = this.room.find(FIND_STRUCTURES, { filter: s => s.structureType === STRUCTURE_ROAD });
     const roadKeys = new Set(roads.map(r => r.pos.y * 50 + r.pos.x));
-    for (const tile of tiles) {
-      if (roadKeys.has(tile.y * 50 + tile.x)) {
-        tile.type = "rampart";
-      }
-    }
+    const spawns = this.room.find(FIND_MY_SPAWNS);
+    const origin = spawns.length > 0 ? { x: spawns[0].pos.x, y: spawns[0].pos.y } : undefined;
+
+    const tiles =
+      protectedSeeds.length > 0
+        ? WallPlanner.computeMinCutWallPlan(terrain, protectedSeeds, origin, roadKeys)
+        : WallPlanner.computeExitWallPlan(terrain);
 
     const plan: RoomWallPlan = {
       buildEnabled: false,
@@ -164,7 +160,9 @@ export class WallPlanner {
    */
   public static computeMinCutWallPlan(
     terrain: { get(x: number, y: number): number },
-    protectedSeeds: { x: number; y: number; pad: number }[]
+    protectedSeeds: { x: number; y: number; pad: number }[],
+    origin?: { x: number; y: number },
+    roadKeys?: Set<number>
   ): WallPlanTile[] {
     // Tile states: 0 = unbuildable/wall, 1 = normal buildable, 2 = protected (cannot be cut), 3 = exit zone (sink)
     const grid = new Uint8Array(2500);
@@ -363,7 +361,169 @@ export class WallPlanner {
       }
     }
 
-    return WallPlanner.segmentAndAddGates(cutKeys);
+    const pathOrigin = origin ?? (protectedSeeds.length > 0 ? protectedSeeds[0] : undefined);
+    if (!pathOrigin) {
+      return WallPlanner.segmentAndAddGates(cutKeys);
+    }
+
+    return WallPlanner.selectMinimumRamparts(terrain, cutKeys, pathOrigin, roadKeys);
+  }
+
+  /**
+   * Selects the minimum set of rampart gates from the min-cut tiles so every contiguous
+   * border exit is reachable via the shortest path from the spawn (preferring existing roads
+   * and reusing already-opened ramparts whenever the detour is small).
+   */
+  private static selectMinimumRamparts(
+    terrain: { get(x: number, y: number): number },
+    cutKeys: Set<number>,
+    origin: { x: number; y: number },
+    roadKeys?: Set<number>
+  ): WallPlanTile[] {
+    const RAMPART_PENALTY = 16; // ~8 plain tiles of detour budget to reuse an existing gate
+
+    // Group contiguous walkable border exit runs across all 4 room edges
+    const exitGroups: number[][] = [];
+    const edges: [number, number][][] = [
+      Array.from({ length: 50 }, (_, x) => [x, 0] as [number, number]),
+      Array.from({ length: 50 }, (_, x) => [x, 49] as [number, number]),
+      Array.from({ length: 50 }, (_, y) => [0, y] as [number, number]),
+      Array.from({ length: 50 }, (_, y) => [49, y] as [number, number])
+    ];
+
+    for (const edge of edges) {
+      let currentGroup: number[] = [];
+      for (const [ex, ey] of edge) {
+        if (terrain.get(ex, ey) !== TERRAIN_MASK_WALL) {
+          currentGroup.push(ey * 50 + ex);
+        } else if (currentGroup.length > 0) {
+          exitGroups.push(currentGroup);
+          currentGroup = [];
+        }
+      }
+      if (currentGroup.length > 0) {
+        exitGroups.push(currentGroup);
+      }
+    }
+
+    const chosenRamparts = new Set<number>();
+    const originKey = origin.y * 50 + origin.x;
+
+    for (const group of exitGroups) {
+      const targetSet = new Set<number>(group);
+      const dist = new Int32Array(2500).fill(INF);
+      const prev = new Int32Array(2500).fill(-1);
+      dist[originKey] = 0;
+
+      const heap: [number, number][] = [[0, originKey]];
+      const heapPush = (d: number, u: number): void => {
+        heap.push([d, u]);
+        let idx = heap.length - 1;
+        while (idx > 0) {
+          const parent = Math.floor((idx - 1) / 2);
+          if (heap[parent][0] <= heap[idx][0]) {
+            break;
+          }
+          const tmp = heap[parent];
+          heap[parent] = heap[idx];
+          heap[idx] = tmp;
+          idx = parent;
+        }
+      };
+
+      const heapPop = (): [number, number] => {
+        const top = heap[0];
+        const last = heap.pop();
+        if (last && heap.length > 0) {
+          heap[0] = last;
+          let idx = 0;
+          let sifting = true;
+          while (sifting) {
+            const left = 2 * idx + 1;
+            const right = 2 * idx + 2;
+            let smallest = idx;
+            if (left < heap.length && heap[left][0] < heap[smallest][0]) {
+              smallest = left;
+            }
+            if (right < heap.length && heap[right][0] < heap[smallest][0]) {
+              smallest = right;
+            }
+            if (smallest === idx) {
+              sifting = false;
+            } else {
+              const tmp = heap[idx];
+              heap[idx] = heap[smallest];
+              heap[smallest] = tmp;
+              idx = smallest;
+            }
+          }
+        }
+        return top;
+      };
+
+      let reachedTarget = -1;
+      while (heap.length > 0) {
+        const [curDist, u] = heapPop();
+        if (curDist > dist[u]) {
+          continue;
+        }
+        if (targetSet.has(u)) {
+          reachedTarget = u;
+          break;
+        }
+
+        const ux = u % 50;
+        const uy = Math.floor(u / 50);
+        for (let dx = -1; dx <= 1; dx++) {
+          for (let dy = -1; dy <= 1; dy++) {
+            if (dx === 0 && dy === 0) {
+              continue;
+            }
+            const nx = ux + dx;
+            const ny = uy + dy;
+            if (nx < 0 || nx > 49 || ny < 0 || ny > 49) {
+              continue;
+            }
+            const tVal = terrain.get(nx, ny);
+            if (tVal === TERRAIN_MASK_WALL) {
+              continue;
+            }
+            const nk = ny * 50 + nx;
+            let stepCost = roadKeys && roadKeys.has(nk) ? 1 : tVal === 2 ? 10 : 2;
+            if (cutKeys.has(nk) && !chosenRamparts.has(nk)) {
+              stepCost += RAMPART_PENALTY;
+            }
+            const nextDist = curDist + stepCost;
+            if (nextDist < dist[nk]) {
+              dist[nk] = nextDist;
+              prev[nk] = u;
+              heapPush(nextDist, nk);
+            }
+          }
+        }
+      }
+
+      if (reachedTarget !== -1) {
+        let trace = reachedTarget;
+        while (trace !== -1) {
+          if (cutKeys.has(trace)) {
+            chosenRamparts.add(trace);
+          }
+          trace = prev[trace];
+        }
+      }
+    }
+
+    const tiles: WallPlanTile[] = [];
+    for (const key of cutKeys) {
+      tiles.push({
+        type: chosenRamparts.has(key) ? "rampart" : "wall",
+        x: key % 50,
+        y: Math.floor(key / 50)
+      });
+    }
+    tiles.sort((a, b) => a.x - b.x || a.y - b.y);
+    return tiles;
   }
 
   /**
