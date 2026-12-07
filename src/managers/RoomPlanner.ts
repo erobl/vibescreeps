@@ -39,7 +39,15 @@ export class RoomPlanner {
       return;
     }
 
-    // 2. Extensions (RCL 2+)
+    // 2. Links (RCL 5+): Controller Link -> Storage Link -> Source Links (build early to free up haulers)
+    if (rcl >= 5) {
+      activeSites = this.planLinks(spawn, controller, rcl, activeSites);
+      if (activeSites >= MAX_CONCURRENT_SITES) {
+        return;
+      }
+    }
+
+    // 3. Extensions (RCL 2+)
     if (rcl >= 2) {
       activeSites = this.planCheckerboardStructures(
         spawn,
@@ -52,7 +60,7 @@ export class RoomPlanner {
       }
     }
 
-    // 3. Towers (RCL 3+)
+    // 4. Towers (RCL 3+)
     if (rcl >= 3) {
       activeSites = this.planCheckerboardStructures(
         spawn,
@@ -65,7 +73,7 @@ export class RoomPlanner {
       }
     }
 
-    // 4. Controller container (RCL 2+)
+    // 5. Controller container (RCL 2+)
     if (rcl >= 2) {
       activeSites = this.planControllerContainer(spawn, controller, activeSites);
       if (activeSites >= MAX_CONCURRENT_SITES) {
@@ -73,7 +81,7 @@ export class RoomPlanner {
       }
     }
 
-    // 5. Storage (RCL 4+)
+    // 6. Storage (RCL 4+)
     if (rcl >= 4) {
       activeSites = this.planCheckerboardStructures(
         spawn,
@@ -81,14 +89,6 @@ export class RoomPlanner {
         CONTROLLER_STRUCTURES[STRUCTURE_STORAGE][rcl],
         activeSites
       );
-      if (activeSites >= MAX_CONCURRENT_SITES) {
-        return;
-      }
-    }
-
-    // 6. Links (RCL 5+): Controller Link -> Storage Link -> Source Links
-    if (rcl >= 5) {
-      activeSites = this.planLinks(spawn, controller, rcl, activeSites);
       if (activeSites >= MAX_CONCURRENT_SITES) {
         return;
       }
@@ -365,9 +365,11 @@ export class RoomPlanner {
       }
     }
 
-    // 2. Storage Link (within range 2 of storage, ideally range 1-2 toward spawn)
+    // 2. Storage Link (prefer range 1 adjacent to storage for zero-walk hauler transfers, fallback to range 2)
     if (remaining > 0 && sites < MAX_CONCURRENT_SITES && this.room.storage && !hasLinkNear(this.room.storage.pos, 2)) {
-      const pos = this.findNearbyBuildableTile(this.room.storage.pos, 2, spawn.pos);
+      const pos =
+        this.findNearbyBuildableTile(this.room.storage.pos, 1, spawn.pos) ??
+        this.findNearbyBuildableTile(this.room.storage.pos, 2, spawn.pos);
       if (pos && this.room.createConstructionSite(pos.x, pos.y, STRUCTURE_LINK) === OK) {
         remaining -= 1;
         sites += 1;

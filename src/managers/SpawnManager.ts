@@ -1,4 +1,5 @@
 import { CreepRole } from "creeps/CreepJob";
+import { LinkManager } from "managers/LinkManager";
 import { RoomCache } from "utils/RoomCache";
 
 export interface RoleTargets {
@@ -167,7 +168,14 @@ export class SpawnManager {
     const controller = this.room.controller;
     const ctrlContainer =
       controller !== undefined ? cache.containers.find(c => c.pos.inRangeTo(controller.pos, 3)) : undefined;
-    const ctrlContainerFull = ctrlContainer !== undefined && ctrlContainer.store[RESOURCE_ENERGY] >= 1500;
+    const { controllerLink, storageLink } =
+      cache.links.length >= 2
+        ? LinkManager.classifyLinks(cache.links, controller, this.room.storage, sources)
+        : { controllerLink: undefined, storageLink: undefined };
+    const hasLinkNetwork = Boolean(controllerLink && storageLink);
+    const ctrlContainerFull = hasLinkNetwork
+      ? (controllerLink?.store[RESOURCE_ENERGY] ?? 0) >= 600
+      : ctrlContainer !== undefined && ctrlContainer.store[RESOURCE_ENERGY] >= 1500;
     const storageEnergy = this.room.storage ? this.room.storage.store[RESOURCE_ENERGY] : 0;
 
     const harvesterTarget =
@@ -176,7 +184,9 @@ export class SpawnManager {
     let haulerTarget = sourceContainers.length > 0 ? Math.max(1, sourceContainers.length) : 0;
     if (haulerTarget > 0) {
       const fullSourceContainers = sourceContainers.filter(c => c.store[RESOURCE_ENERGY] >= 1600).length;
-      const ctrlStarved = ctrlContainer !== undefined && ctrlContainer.store[RESOURCE_ENERGY] < 500;
+      const ctrlStarved = hasLinkNetwork
+        ? (controllerLink?.store[RESOURCE_ENERGY] ?? 0) < 200
+        : ctrlContainer !== undefined && ctrlContainer.store[RESOURCE_ENERGY] < 500;
       if (totalDroppedEnergy > 3000 || (fullSourceContainers >= sourceContainers.length && totalDroppedEnergy > 1500)) {
         haulerTarget = sourceContainers.length + 2;
       } else if (totalDroppedEnergy > 800 || fullSourceContainers >= sourceContainers.length || (ctrlStarved && fullSourceContainers > 0)) {
@@ -184,7 +194,8 @@ export class SpawnManager {
       }
     }
 
-    const hasHeavyUpgraders = ctrlContainer !== undefined && this.room.energyCapacityAvailable >= 750;
+    const hasHeavyUpgraders =
+      (ctrlContainer !== undefined || controllerLink !== undefined) && this.room.energyCapacityAvailable >= 750;
     let upgraderTarget = 2;
     if (rcl === 1 || rcl === 8) {
       upgraderTarget = 1;

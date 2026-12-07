@@ -19,7 +19,8 @@ export class Hauler extends CreepJob {
 
     const cache = RoomCache.get(this.creep.room);
 
-    // If a Storage Link + Controller Link network exists, feed Storage Link so it beams energy straight to upgraders
+    // If a Storage Link + Controller Link network exists, feed Storage Link and retire controller container walks
+    let hasLinkNetwork = false;
     if (cache.links.length >= 2) {
       const { controllerLink, storageLink } = LinkManager.classifyLinks(
         cache.links,
@@ -27,16 +28,17 @@ export class Hauler extends CreepJob {
         this.creep.room.storage,
         cache.sources
       );
-      if (
-        storageLink &&
-        controllerLink &&
-        controllerLink.store[RESOURCE_ENERGY] < 400 &&
-        storageLink.store.getFreeCapacity(RESOURCE_ENERGY) > 0
-      ) {
-        if (this.creep.transfer(storageLink, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {
-          this.moveToTarget(storageLink, "#ffffff");
+      if (storageLink && controllerLink) {
+        hasLinkNetwork = true;
+        if (
+          controllerLink.store[RESOURCE_ENERGY] < 400 &&
+          storageLink.store.getFreeCapacity(RESOURCE_ENERGY) > 0
+        ) {
+          if (this.creep.transfer(storageLink, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {
+            this.moveToTarget(storageLink, "#ffffff");
+          }
+          return;
         }
-        return;
       }
     }
 
@@ -45,13 +47,15 @@ export class Hauler extends CreepJob {
       c => !sourceContainerIds.has(c.id) && c.store.getFreeCapacity(RESOURCE_ENERGY) > 0
     );
 
-    // Keep controller/sink containers stocked so upgraders stay parked at the controller instead of walking through Spawn
-    const hungrySink = sinkContainers.find(c => c.store[RESOURCE_ENERGY] < 1500);
-    if (hungrySink) {
-      if (this.creep.transfer(hungrySink, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {
-        this.moveToTarget(hungrySink, "#ffffff");
+    // Keep controller/sink containers stocked before RCL 5 Link network is online
+    if (!hasLinkNetwork) {
+      const hungrySink = sinkContainers.find(c => c.store[RESOURCE_ENERGY] < 1500);
+      if (hungrySink) {
+        if (this.creep.transfer(hungrySink, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {
+          this.moveToTarget(hungrySink, "#ffffff");
+        }
+        return;
       }
-      return;
     }
 
     if (this.creep.room.storage && this.creep.room.storage.store.getFreeCapacity(RESOURCE_ENERGY) > 0) {
@@ -61,7 +65,7 @@ export class Hauler extends CreepJob {
       return;
     }
 
-    if (sinkContainers.length > 0) {
+    if (!hasLinkNetwork && sinkContainers.length > 0) {
       const sinkContainer = this.creep.pos.findClosestByRange(sinkContainers);
       if (sinkContainer && this.creep.transfer(sinkContainer, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {
         this.moveToTarget(sinkContainer, "#ffffff");
@@ -92,8 +96,27 @@ export class Hauler extends CreepJob {
       }
     }
 
+    // If Storage Link needs energy and Storage has reserves, pull straight from Storage (1-tile link feed)
+    let storageLinkNeedsEnergy = false;
+    if (cache.links.length >= 2 && this.creep.room.storage && this.creep.room.storage.store[RESOURCE_ENERGY] > 0) {
+      const { controllerLink, storageLink } = LinkManager.classifyLinks(
+        cache.links,
+        this.creep.room.controller,
+        this.creep.room.storage,
+        cache.sources
+      );
+      if (
+        storageLink &&
+        controllerLink &&
+        controllerLink.store[RESOURCE_ENERGY] < 400 &&
+        storageLink.store.getFreeCapacity(RESOURCE_ENERGY) > 0
+      ) {
+        storageLinkNeedsEnergy = true;
+      }
+    }
+
     const target = this.pickSourceContainer(cache.sourceContainers);
-    if (target) {
+    if (target && !storageLinkNeedsEnergy) {
       if (this.creep.withdraw(target, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {
         this.moveToTarget(target, "#ffaa00");
       }
@@ -103,10 +126,17 @@ export class Hauler extends CreepJob {
     if (
       this.creep.room.storage &&
       this.creep.room.storage.store[RESOURCE_ENERGY] > 0 &&
-      this.creep.room.energyAvailable < this.creep.room.energyCapacityAvailable
+      (this.creep.room.energyAvailable < this.creep.room.energyCapacityAvailable || storageLinkNeedsEnergy)
     ) {
       if (this.creep.withdraw(this.creep.room.storage, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {
         this.moveToTarget(this.creep.room.storage, "#ffaa00");
+      }
+      return;
+    }
+
+    if (target) {
+      if (this.creep.withdraw(target, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {
+        this.moveToTarget(target, "#ffaa00");
       }
     }
   }
