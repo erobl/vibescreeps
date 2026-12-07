@@ -74,7 +74,7 @@ export class Hauler extends CreepJob {
     }
 
     // Early RCL (no Storage or Controller Container yet): act as mobile supply trucks for builders & upgraders
-    const myCreeps = this.creep.room.find(FIND_MY_CREEPS);
+    const myCreeps = cache.myCreeps;
     const hungryBuilders = myCreeps.filter(
       c => c.memory.role === "builder" && c.store.getFreeCapacity(RESOURCE_ENERGY) > 0
     );
@@ -91,20 +91,23 @@ export class Hauler extends CreepJob {
   }
 
   private collectEnergy(): void {
+    const cache = RoomCache.get(this.creep.room);
+
     // Even if not 100% full yet, hand off to an adjacent hungry builder in stride so builders never stall
     if (
       this.creep.store[RESOURCE_ENERGY] > 0 &&
       this.creep.room.energyAvailable >= this.creep.room.energyCapacityAvailable
     ) {
-      const adjBuilder = this.creep.pos.findInRange(FIND_MY_CREEPS, 1, {
-        filter: c => c.memory.role === "builder" && c.store.getFreeCapacity(RESOURCE_ENERGY) > 0
-      })[0];
+      const adjBuilder = cache.myCreeps.find(
+        c =>
+          c.memory.role === "builder" &&
+          c.store.getFreeCapacity(RESOURCE_ENERGY) > 0 &&
+          this.creep.pos.inRangeTo(c.pos, 1)
+      );
       if (adjBuilder) {
         this.creep.transfer(adjBuilder, RESOURCE_ENERGY);
       }
     }
-
-    const cache = RoomCache.get(this.creep.room);
 
     if (cache.droppedEnergy.length > 0) {
       const dropped = this.creep.pos.findClosestByRange(cache.droppedEnergy);

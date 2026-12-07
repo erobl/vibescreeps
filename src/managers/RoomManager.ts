@@ -127,6 +127,7 @@ export class RoomManager {
     }
 
     const hostiles = cache.hostiles;
+    const injuredCreeps = cache.myCreeps.filter(c => c.hits < c.hitsMax);
 
     for (const tower of towers) {
       if (hostiles.length > 0) {
@@ -137,12 +138,12 @@ export class RoomManager {
         }
       }
 
-      const injuredCreep = tower.pos.findClosestByRange(FIND_MY_CREEPS, {
-        filter: c => c.hits < c.hitsMax
-      });
-      if (injuredCreep) {
-        tower.heal(injuredCreep);
-        continue;
+      if (injuredCreeps.length > 0) {
+        const injuredCreep = tower.pos.findClosestByRange(injuredCreeps);
+        if (injuredCreep) {
+          tower.heal(injuredCreep);
+          continue;
+        }
       }
 
       if (tower.store[RESOURCE_ENERGY] > tower.store.getCapacity(RESOURCE_ENERGY) * 0.5) {

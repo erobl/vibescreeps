@@ -40,12 +40,7 @@ export class SpawnManager {
       return;
     }
 
-    const counts = this.getRoleCounts(true);
-    const targets = this.getRoleTargets();
-    const controller = this.room.controller;
-    const hasCtrlContainer =
-      controller !== undefined && cache.containers.some(c => c.pos.inRangeTo(controller.pos, 3));
-
+    const idleSpawns: StructureSpawn[] = [];
     for (const spawn of spawns) {
       if (spawn.spawning) {
         const spawningCreep = Game.creeps[spawn.spawning.name];
@@ -54,8 +49,22 @@ export class SpawnManager {
           align: "left",
           opacity: 0.8
         });
-        continue;
+      } else {
+        idleSpawns.push(spawn);
       }
+    }
+
+    if (idleSpawns.length === 0) {
+      return;
+    }
+
+    const counts = this.getRoleCounts(true);
+    const targets = this.getRoleTargets();
+    const controller = this.room.controller;
+    const hasCtrlContainer =
+      controller !== undefined && cache.containers.some(c => c.pos.inRangeTo(controller.pos, 3));
+
+    for (const spawn of idleSpawns) {
 
       const nextHomeRole = this.pickNextRole(counts, targets);
       if (nextHomeRole) {

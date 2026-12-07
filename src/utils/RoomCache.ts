@@ -3,6 +3,7 @@ export interface RoomSnapshot {
   activeSources: Source[];
   structures: AnyStructure[];
   myStructures: AnyOwnedStructure[];
+  myCreeps: Creep[];
   spawns: StructureSpawn[];
   extensions: StructureExtension[];
   towers: StructureTower[];
@@ -41,43 +42,44 @@ export class RoomCache {
     const sources = room.find(FIND_SOURCES);
     const activeSources = sources.filter(s => s.energy > 0);
     const structures = room.find(FIND_STRUCTURES);
-    const myStructures = room.find(FIND_MY_STRUCTURES);
+    const myCreeps = room.find(FIND_MY_CREEPS);
     const constructionSites = room.find(FIND_CONSTRUCTION_SITES);
     const hostiles = room.find(FIND_HOSTILE_CREEPS);
 
+    const myStructures: AnyOwnedStructure[] = [];
     const spawns: StructureSpawn[] = [];
     const extensions: StructureExtension[] = [];
     const towers: StructureTower[] = [];
     const links: StructureLink[] = [];
-    const spawnOrExtNeedingEnergy: (StructureSpawn | StructureExtension)[] = [];
-    const towersNeedingEnergy: StructureTower[] = [];
-
-    for (const s of myStructures) {
-      if (s.structureType === STRUCTURE_SPAWN) {
-        spawns.push(s);
-        if (s.store.getFreeCapacity(RESOURCE_ENERGY) > 0) {
-          spawnOrExtNeedingEnergy.push(s);
-        }
-      } else if (s.structureType === STRUCTURE_EXTENSION) {
-        extensions.push(s);
-        if (s.store.getFreeCapacity(RESOURCE_ENERGY) > 0) {
-          spawnOrExtNeedingEnergy.push(s);
-        }
-      } else if (s.structureType === STRUCTURE_TOWER) {
-        towers.push(s);
-        if (s.store.getFreeCapacity(RESOURCE_ENERGY) > 200) {
-          towersNeedingEnergy.push(s);
-        }
-      } else if (s.structureType === STRUCTURE_LINK) {
-        links.push(s);
-      }
-    }
-
     const containers: StructureContainer[] = [];
     const sourceContainers: StructureContainer[] = [];
+    const spawnOrExtNeedingEnergy: (StructureSpawn | StructureExtension)[] = [];
+    const towersNeedingEnergy: StructureTower[] = [];
     const energyStructures: (StructureContainer | StructureStorage)[] = [];
 
     for (const s of structures) {
+      if ("my" in s && s.my) {
+        myStructures.push(s);
+        if (s.structureType === STRUCTURE_SPAWN) {
+          spawns.push(s);
+          if (s.store.getFreeCapacity(RESOURCE_ENERGY) > 0) {
+            spawnOrExtNeedingEnergy.push(s);
+          }
+        } else if (s.structureType === STRUCTURE_EXTENSION) {
+          extensions.push(s);
+          if (s.store.getFreeCapacity(RESOURCE_ENERGY) > 0) {
+            spawnOrExtNeedingEnergy.push(s);
+          }
+        } else if (s.structureType === STRUCTURE_TOWER) {
+          towers.push(s);
+          if (s.store.getFreeCapacity(RESOURCE_ENERGY) > 200) {
+            towersNeedingEnergy.push(s);
+          }
+        } else if (s.structureType === STRUCTURE_LINK) {
+          links.push(s);
+        }
+      }
+
       if (s.structureType === STRUCTURE_CONTAINER) {
         containers.push(s);
         if (sources.some(src => src.pos.inRangeTo(s.pos, 1))) {
@@ -117,6 +119,7 @@ export class RoomCache {
       hasHaulers,
       hostiles,
       links,
+      myCreeps,
       myStructures,
       sourceContainers,
       sources,

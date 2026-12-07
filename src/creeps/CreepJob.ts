@@ -31,22 +31,25 @@ export abstract class CreepJob {
    */
   protected moveToTarget(target: RoomPosition | { pos: RoomPosition }, _color = "#ffffff", range = 1): void {
     void _color;
+    if (this.creep.fatigue > 0) {
+      return;
+    }
+
     const posKey = `${this.creep.pos.x},${this.creep.pos.y}`;
-    if (this.creep.fatigue === 0) {
-      if (this.creep.memory.lastPos === posKey) {
-        this.creep.memory.stuckTicks = (this.creep.memory.stuckTicks ?? 0) + 1;
-      } else {
-        this.creep.memory.stuckTicks = 0;
-        this.creep.memory.lastPos = posKey;
-      }
+    if (this.creep.memory.lastPos === posKey) {
+      this.creep.memory.stuckTicks = (this.creep.memory.stuckTicks ?? 0) + 1;
+    } else {
+      this.creep.memory.stuckTicks = 0;
+      this.creep.memory.lastPos = posKey;
     }
 
     const stuckTicks = this.creep.memory.stuckTicks ?? 0;
-    const shouldRepath = stuckTicks >= 1 && stuckTicks % 2 === 1;
+    const shouldRepath = stuckTicks >= 2 && stuckTicks % 2 === 0;
     this.creep.moveTo(target, {
       ignoreCreeps: !shouldRepath,
+      maxOps: 1500,
       range,
-      reusePath: shouldRepath ? 0 : 12
+      reusePath: shouldRepath ? 5 : 20
     });
   }
 

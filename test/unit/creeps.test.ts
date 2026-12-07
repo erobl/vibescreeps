@@ -73,12 +73,14 @@ describe("Creep roles (Hauler & Upgrader)", () => {
     const storagePos = makePos(25, 25);
     const storageLink = {
       id: "sLink",
+      my: true,
       pos: makePos(25, 26),
       store: { energy: 0, getFreeCapacity: () => 800 },
       structureType: "link"
     };
     const controllerLink = {
       id: "cLink",
+      my: true,
       pos: makePos(12, 10),
       store: { energy: 100, getFreeCapacity: () => 700 },
       structureType: "link"
@@ -91,6 +93,7 @@ describe("Creep roles (Hauler & Upgrader)", () => {
     };
     const storage = {
       id: "stor",
+      my: true,
       pos: storagePos,
       store: { energy: 50000, getFreeCapacity: () => 950000 },
       structureType: "storage"
@@ -184,6 +187,7 @@ describe("Creep roles (Hauler & Upgrader)", () => {
     const ctrlPos = makePos(10, 10);
     const controllerLink = {
       id: "cLink",
+      my: true,
       pos: makePos(11, 10),
       store: { energy: 400 },
       structureType: "link"
