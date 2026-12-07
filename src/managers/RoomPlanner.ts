@@ -1,3 +1,14 @@
+export interface BuildPreviewItem {
+  x: number;
+  y: number;
+  type: BuildableStructureConstant;
+}
+
+export interface RoomBuildPreview {
+  targetRcl: number;
+  items: BuildPreviewItem[];
+}
+
 const PLAN_INTERVAL = 50;
 const MAX_CONCURRENT_SITES = 5;
 
@@ -9,94 +20,121 @@ export class RoomPlanner {
   }
 
   public run(): void {
-    const lastPlanned = this.room.memory.lastPlannedTick;
-    if (lastPlanned !== undefined && Game.time - lastPlanned < PLAN_INTERVAL) {
-      return;
-    }
-    this.room.memory.lastPlannedTick = Game.time;
-
     const controller = this.room.controller;
     if (!controller || !controller.my) {
       return;
     }
 
+    const lastPlanned = this.room.memory.lastPlannedTick;
     const spawns = this.room.find(FIND_MY_SPAWNS);
     if (spawns.length === 0) {
-      this.planInitialSpawn(controller);
+      if (lastPlanned === undefined || Game.time - lastPlanned >= PLAN_INTERVAL) {
+        this.room.memory.lastPlannedTick = Game.time;
+        this.planInitialSpawn(controller);
+      }
       return;
     }
     const spawn = spawns[0];
     const rcl = controller.level;
 
-    let activeSites = this.room.find(FIND_CONSTRUCTION_SITES).length;
-    if (activeSites >= MAX_CONCURRENT_SITES) {
+    const needsPreview = !this.room.memory.buildPreview;
+    if (!needsPreview && lastPlanned !== undefined && Game.time - lastPlanned < PLAN_INTERVAL) {
       return;
     }
+    this.room.memory.lastPlannedTick = Game.time;
 
-    // 1. Source containers (RCL 1+)
-    activeSites = this.planSourceContainers(spawn, activeSites);
-    if (activeSites >= MAX_CONCURRENT_SITES) {
-      return;
+    let activeSites = this.room.find(FIND_CONSTRUCTION_SITES).length;
+    if (activeSites < MAX_CONCURRENT_SITES) {
+      // 1. Source containers (RCL 1+)
+      activeSites = this.planSourceContainers(spawn, activeSites);
     }
 
     // 2. Links (RCL 5+): Controller Link -> Storage Link -> Source Links (build early to free up haulers)
-    if (rcl >= 5) {
+    if (rcl >= 5 && activeSites < MAX_CONCURRENT_SITES) {
       activeSites = this.planLinks(spawn, controller, rcl, activeSites);
-      if (activeSites >= MAX_CONCURRENT_SITES) {
-        return;
-      }
     }
 
     // 3. Extensions (RCL 2+)
-    if (rcl >= 2) {
+    if (rcl >= 2 && activeSites < MAX_CONCURRENT_SITES) {
       activeSites = this.planCheckerboardStructures(
         spawn,
         STRUCTURE_EXTENSION,
         CONTROLLER_STRUCTURES[STRUCTURE_EXTENSION][rcl],
         activeSites
       );
-      if (activeSites >= MAX_CONCURRENT_SITES) {
-        return;
-      }
     }
 
     // 4. Towers (RCL 3+)
-    if (rcl >= 3) {
+    if (rcl >= 3 && activeSites < MAX_CONCURRENT_SITES) {
       activeSites = this.planCheckerboardStructures(
         spawn,
         STRUCTURE_TOWER,
         CONTROLLER_STRUCTURES[STRUCTURE_TOWER][rcl],
         activeSites
       );
-      if (activeSites >= MAX_CONCURRENT_SITES) {
-        return;
-      }
     }
 
     // 5. Controller container (RCL 2+)
-    if (rcl >= 2) {
+    if (rcl >= 2 && activeSites < MAX_CONCURRENT_SITES) {
       activeSites = this.planControllerContainer(spawn, controller, activeSites);
-      if (activeSites >= MAX_CONCURRENT_SITES) {
-        return;
-      }
     }
 
     // 6. Storage (RCL 4+)
-    if (rcl >= 4) {
+    if (rcl >= 4 && activeSites < MAX_CONCURRENT_SITES) {
       activeSites = this.planCheckerboardStructures(
         spawn,
         STRUCTURE_STORAGE,
         CONTROLLER_STRUCTURES[STRUCTURE_STORAGE][rcl],
         activeSites
       );
-      if (activeSites >= MAX_CONCURRENT_SITES) {
-        return;
-      }
     }
 
     // 7. Roads from spawn to sources and controller (RCL 2+)
-    if (rcl >= 2) {
+    if (rcl >= 2 && activeSites < MAX_CONCURRENT_SITES) {
       this.planCoreRoads(spawn, controller, activeSites);
+    }
+
+    // 8. Refresh cached next-RCL building preview in RoomMemory
+    this.updateBuildPreview(spawn, controller, rcl);
+  }
+
+  public drawPreview(): void {
+    if (this.room.memory.showBuildPreview === false) {
+      return;
+    }
+    const preview = this.room.memory.buildPreview;
+    if (!preview || preview.items.length === 0) {
+      return;
+    }
+
+    const visual = this.room.visual;
+    for (const item of preview.items) {
+      let color = "#ffdd44";
+      let label = "E";
+      if (item.type === STRUCTURE_LINK) {
+        color = "#cc66ff";
+        label = "L";
+      } else if (item.type === STRUCTURE_TOWER) {
+        color = "#ff5544";
+        label = "T";
+      } else if (item.type === STRUCTURE_STORAGE) {
+        color = "#44ddff";
+        label = "S";
+      }
+
+      visual.circle(item.x, item.y, {
+        fill: "transparent",
+        opacity: 0.55,
+        radius: 0.38,
+        stroke: color,
+        strokeWidth: 0.08
+      });
+      visual.text(label, item.x, item.y + 0.16, {
+        align: "center",
+        color,
+        font: "bold 0.45 sans-serif",
+        opacity: 0.75
+      });
     }
   }
 
@@ -237,6 +275,21 @@ export class RoomPlanner {
       return sites;
     }
 
+    const candidates = this.getCheckerboardCandidates(spawn);
+    for (const pos of candidates) {
+      if (remaining <= 0 || sites >= MAX_CONCURRENT_SITES) {
+        break;
+      }
+      if (this.room.createConstructionSite(pos.x, pos.y, structureType) === OK) {
+        remaining -= 1;
+        sites += 1;
+      }
+    }
+
+    return sites;
+  }
+
+  private getCheckerboardCandidates(spawn: StructureSpawn, reservedKeys?: Set<number>): { x: number; y: number }[] {
     const terrain = this.room.getTerrain();
     const sources = this.room.find(FIND_SOURCES);
     const controller = this.room.controller;
@@ -258,6 +311,7 @@ export class RoomPlanner {
     let head = 0;
     while (head < queue.length) {
       const curr = queue[head++];
+      const currKey = curr.y * 50 + curr.x;
 
       if (curr.dist >= 2 && ((curr.x - spawn.pos.x) + (curr.y - spawn.pos.y)) % 2 === 0) {
         const validTile =
@@ -265,7 +319,8 @@ export class RoomPlanner {
           curr.x <= 46 &&
           curr.y >= 3 &&
           curr.y <= 46 &&
-          !plannedWallKeys.has(curr.y * 50 + curr.x) &&
+          !plannedWallKeys.has(currKey) &&
+          !(reservedKeys && reservedKeys.has(currKey)) &&
           this.isBuildableTile(curr.x, curr.y, true) &&
           !sources.some(s => s.pos.inRangeTo(curr.x, curr.y, 2)) &&
           !(controller && controller.pos.inRangeTo(curr.x, curr.y, 2));
@@ -307,18 +362,94 @@ export class RoomPlanner {
       }
     }
 
-    const candidates = openCandidates.concat(fallbackCandidates);
-    for (const pos of candidates) {
-      if (remaining <= 0 || sites >= MAX_CONCURRENT_SITES) {
-        break;
+    return openCandidates.concat(fallbackCandidates);
+  }
+
+  private updateBuildPreview(spawn: StructureSpawn, controller: StructureController, rcl: number): void {
+    const targetRcl = Math.min(8, rcl + 1);
+    const items: BuildPreviewItem[] = [];
+    const reserved = new Set<number>();
+
+    const countOf = (type: BuildableStructureConstant): number =>
+      this.room.find(FIND_MY_STRUCTURES, { filter: s => s.structureType === type }).length +
+      this.room.find(FIND_CONSTRUCTION_SITES, { filter: s => s.structureType === type }).length;
+
+    // 1. Links unlocked at targetRcl (Controller Link -> Storage Link -> Source Links)
+    if (targetRcl >= 5) {
+      const existingLinks = this.room.find(FIND_MY_STRUCTURES, { filter: s => s.structureType === STRUCTURE_LINK });
+      const existingLinkSites = this.room.find(FIND_CONSTRUCTION_SITES, {
+        filter: s => s.structureType === STRUCTURE_LINK
+      });
+      let linksRemaining = CONTROLLER_STRUCTURES[STRUCTURE_LINK][targetRcl] - (existingLinks.length + existingLinkSites.length);
+      const hasLinkNear = (pos: RoomPosition, range: number): boolean =>
+        existingLinks.some(l => l.pos.inRangeTo(pos, range)) ||
+        existingLinkSites.some(s => s.pos.inRangeTo(pos, range));
+
+      if (linksRemaining > 0 && !hasLinkNear(controller.pos, 3)) {
+        const pos = this.findNearbyBuildableTile(controller.pos, 2, spawn.pos, reserved);
+        if (pos) {
+          items.push({ type: STRUCTURE_LINK, x: pos.x, y: pos.y });
+          reserved.add(pos.y * 50 + pos.x);
+          linksRemaining -= 1;
+        }
       }
-      if (this.room.createConstructionSite(pos.x, pos.y, structureType) === OK) {
-        remaining -= 1;
-        sites += 1;
+      if (linksRemaining > 0 && this.room.storage && !hasLinkNear(this.room.storage.pos, 2)) {
+        const pos =
+          this.findNearbyBuildableTile(this.room.storage.pos, 1, spawn.pos, reserved) ??
+          this.findNearbyBuildableTile(this.room.storage.pos, 2, spawn.pos, reserved);
+        if (pos) {
+          items.push({ type: STRUCTURE_LINK, x: pos.x, y: pos.y });
+          reserved.add(pos.y * 50 + pos.x);
+          linksRemaining -= 1;
+        }
+      }
+      if (linksRemaining > 0) {
+        const sources = this.room.find(FIND_SOURCES);
+        for (const source of sources) {
+          if (linksRemaining <= 0) {
+            break;
+          }
+          if (hasLinkNear(source.pos, 2)) {
+            continue;
+          }
+          const containers = source.pos.findInRange<StructureContainer>(FIND_STRUCTURES, 1, {
+            filter: (s): s is StructureContainer => s.structureType === STRUCTURE_CONTAINER
+          });
+          const anchor = containers.length > 0 ? containers[0].pos : source.pos;
+          const pos = this.findNearbyBuildableTile(anchor, 1, spawn.pos, reserved);
+          if (pos) {
+            items.push({ type: STRUCTURE_LINK, x: pos.x, y: pos.y });
+            reserved.add(pos.y * 50 + pos.x);
+            linksRemaining -= 1;
+          }
+        }
       }
     }
 
-    return sites;
+    // 2. Checkerboard structures in exact build order: Extensions -> Towers -> Storage
+    const candidates = this.getCheckerboardCandidates(spawn, reserved);
+    let candIdx = 0;
+    const takeCheckerboard = (type: BuildableStructureConstant, maxAllowed: number): void => {
+      let rem = maxAllowed - countOf(type);
+      while (rem > 0 && candIdx < candidates.length) {
+        const pos = candidates[candIdx++];
+        items.push({ type, x: pos.x, y: pos.y });
+        reserved.add(pos.y * 50 + pos.x);
+        rem -= 1;
+      }
+    };
+
+    if (targetRcl >= 2) {
+      takeCheckerboard(STRUCTURE_EXTENSION, CONTROLLER_STRUCTURES[STRUCTURE_EXTENSION][targetRcl]);
+    }
+    if (targetRcl >= 3) {
+      takeCheckerboard(STRUCTURE_TOWER, CONTROLLER_STRUCTURES[STRUCTURE_TOWER][targetRcl]);
+    }
+    if (targetRcl >= 4) {
+      takeCheckerboard(STRUCTURE_STORAGE, CONTROLLER_STRUCTURES[STRUCTURE_STORAGE][targetRcl]);
+    }
+
+    this.room.memory.buildPreview = { items, targetRcl };
   }
 
   private countWalkableNeighbors(x: number, y: number, terrain: RoomTerrain): number {
@@ -399,7 +530,12 @@ export class RoomPlanner {
     return sites;
   }
 
-  private findNearbyBuildableTile(anchor: RoomPosition, radius: number, toward: RoomPosition): RoomPosition | null {
+  private findNearbyBuildableTile(
+    anchor: RoomPosition,
+    radius: number,
+    toward: RoomPosition,
+    reservedKeys?: Set<number>
+  ): RoomPosition | null {
     let bestPos: RoomPosition | null = null;
     let bestDist = Number.MAX_SAFE_INTEGER;
 
@@ -411,6 +547,9 @@ export class RoomPlanner {
         const x = anchor.x + dx;
         const y = anchor.y + dy;
         if (x <= 2 || x >= 47 || y <= 2 || y >= 47) {
+          continue;
+        }
+        if (reservedKeys && reservedKeys.has(y * 50 + x)) {
           continue;
         }
         if (!this.isBuildableTile(x, y, true)) {

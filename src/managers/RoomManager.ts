@@ -33,6 +33,7 @@ export class RoomManager {
     this.spawnManager.run();
     this.drawHud();
     this.wallPlanner.drawPreview();
+    this.roomPlanner.drawPreview();
   }
 
   private initMemory(): void {
