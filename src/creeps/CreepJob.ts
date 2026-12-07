@@ -71,12 +71,24 @@ export abstract class CreepJob {
   protected acquireEnergy(allowHarvest: boolean): void {
     const cache = RoomCache.get(this.creep.room);
 
-    // 1. Pick up significant dropped energy
+    // 1. Pick up significant dropped energy (ignore tiny distant puddles that cause room-wide U-turns)
     if (cache.droppedEnergy.length > 0) {
-      const dropped = this.creep.pos.findClosestByRange(cache.droppedEnergy);
-      if (dropped) {
-        if (this.creep.pickup(dropped) === ERR_NOT_IN_RANGE) {
-          this.moveToTarget(dropped, "#ffaa00");
+      const worthChasing = cache.droppedEnergy.filter(
+        r => r.amount >= 150 || this.creep.pos.inRangeTo(r.pos, 3)
+      );
+      if (worthChasing.length > 0) {
+        let best = worthChasing[0];
+        let bestScore = best.amount - this.creep.pos.getRangeTo(best.pos) * 25;
+        for (let i = 1; i < worthChasing.length; i++) {
+          const r = worthChasing[i];
+          const score = r.amount - this.creep.pos.getRangeTo(r.pos) * 25;
+          if (score > bestScore) {
+            bestScore = score;
+            best = r;
+          }
+        }
+        if (this.creep.pickup(best) === ERR_NOT_IN_RANGE) {
+          this.moveToTarget(best, "#ffaa00");
         }
         return;
       }
