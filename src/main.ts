@@ -1,5 +1,6 @@
 import { CreepRole } from "creeps/CreepJob";
 import { ErrorMapper } from "utils/ErrorMapper";
+import { RoomWallPlan } from "managers/WallPlanner";
 import { WorldManager } from "managers/WorldManager";
 
 declare global {
@@ -46,6 +47,7 @@ declare global {
     energyThreshold: number;
     lastPlannedTick?: number;
     remoteRooms?: Record<string, RemoteRoomIntel>;
+    wallPlan?: RoomWallPlan;
   }
 
   // Syntax for adding properties to `global` (ex "global.log")
@@ -54,6 +56,8 @@ declare global {
     interface Global {
       log: any;
       expand: (roomName: string) => string;
+      buildWalls: (roomName: string, enable?: boolean) => string;
+      replanWalls: (roomName: string) => string;
     }
   }
 }
@@ -67,6 +71,24 @@ global.expand = (roomName: string): string => {
     return `Queued ${roomName} for expansion.`;
   }
   return `${roomName} is already in Memory.roomqueue.`;
+};
+
+global.buildWalls = (roomName: string, enable = true): string => {
+  const room = Game.rooms[roomName];
+  if (!room || !room.memory.wallPlan) {
+    return `No wallPlan found for ${roomName}.`;
+  }
+  room.memory.wallPlan.buildEnabled = enable;
+  return `${roomName} wall building ${enable ? "ENABLED" : "DISABLED"} (${room.memory.wallPlan.tiles.length} tiles).`;
+};
+
+global.replanWalls = (roomName: string): string => {
+  const room = Game.rooms[roomName];
+  if (!room) {
+    return `Room ${roomName} not visible.`;
+  }
+  delete room.memory.wallPlan;
+  return `Cleared wallPlan for ${roomName}; it will recompute on the next tick.`;
 };
 
 // When compiling TS to JS and bundling with rollup, the line numbers and file names in error messages change

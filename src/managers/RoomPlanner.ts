@@ -241,6 +241,11 @@ export class RoomPlanner {
     const sources = this.room.find(FIND_SOURCES);
     const controller = this.room.controller;
 
+    // Treat planned wall/rampart perimeter tiles as impassable barriers so all new buildings stay strictly INSIDE the walls
+    const plannedWallKeys = new Set<number>(
+      (this.room.memory.wallPlan?.tiles ?? []).map(t => t.y * 50 + t.x)
+    );
+
     // BFS flood-fill from spawn along walkable tiles so structures stay clustered by actual walking distance
     const maxWalkDist = 14;
     const visited = new Set<number>();
@@ -260,6 +265,7 @@ export class RoomPlanner {
           curr.x <= 46 &&
           curr.y >= 3 &&
           curr.y <= 46 &&
+          !plannedWallKeys.has(curr.y * 50 + curr.x) &&
           this.isBuildableTile(curr.x, curr.y, true) &&
           !sources.some(s => s.pos.inRangeTo(curr.x, curr.y, 2)) &&
           !(controller && controller.pos.inRangeTo(curr.x, curr.y, 2));
@@ -289,7 +295,7 @@ export class RoomPlanner {
             continue;
           }
           const key = ny * 50 + nx;
-          if (visited.has(key)) {
+          if (visited.has(key) || plannedWallKeys.has(key)) {
             continue;
           }
           if (terrain.get(nx, ny) === TERRAIN_MASK_WALL) {

@@ -2,6 +2,7 @@ import { RoleTargets, SpawnManager } from "managers/SpawnManager";
 import { LinkManager } from "managers/LinkManager";
 import { RoomCache } from "utils/RoomCache";
 import { RoomPlanner } from "managers/RoomPlanner";
+import { WallPlanner } from "managers/WallPlanner";
 
 const WALL_REPAIR_CAP = 50000;
 
@@ -10,23 +11,28 @@ export class RoomManager {
   private spawnManager: SpawnManager;
   private roomPlanner: RoomPlanner;
   private linkManager: LinkManager;
+  private wallPlanner: WallPlanner;
 
   public constructor(room: Room) {
     this.room = room;
     this.spawnManager = new SpawnManager(room);
     this.roomPlanner = new RoomPlanner(room);
     this.linkManager = new LinkManager(room);
+    this.wallPlanner = new WallPlanner(room);
   }
 
   public run(): void {
     this.initMemory();
     this.updateRoomState();
     this.checkSafeMode();
+    this.wallPlanner.ensurePlan();
     this.roomPlanner.run();
+    this.wallPlanner.run();
     this.linkManager.run();
     this.runTowers();
     this.spawnManager.run();
     this.drawHud();
+    this.wallPlanner.drawPreview();
   }
 
   private initMemory(): void {
