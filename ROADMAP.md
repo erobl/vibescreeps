@@ -94,11 +94,12 @@ Goal: Stabilize economy with `StructureStorage`, reduce manual flag/site placeme
 - [x] **Link network (RCL 5+)**:
   - Auto-places Controller Link, Storage Link, and RCL 6+ Source Links in `RoomPlanner`, beams energy automatically via `LinkManager`, and integrates with `Upgrader`, `Hauler`, and RCL 6+ `Harvester`.
 - [x] **Automated Construction / Room Planning (v1)**:
-  - Implemented `RoomPlanner` to auto-place source containers, checkerboard extensions, towers, controller container, storage, and core roads.
-  - [ ] Later: perimeter walls/ramparts planner (before Respawn Zone opens Jan 11, 2027) and RCL 6+ labs/terminal/extractor placement.
-- [ ] **CPU & Pathing Optimization**:
+  - Implemented `RoomPlanner` to auto-place source containers, Manhattan-rhombus checkerboard extensions, towers, controller container, storage, links, core roads, and next-RCL `RoomVisual` build previews.
+  - [x] Perimeter walls/ramparts planner (`WallPlanner` Dinic Max-Flow Min-Cut + shortest-path minimum rampart selector).
+  - [ ] Later: RCL 6+ labs/terminal/extractor placement and multi-spawn support (RCL 7–8).
+- [x] **CPU & Pathing Optimization**:
   - [x] Added path reuse (`reusePath: 5`) + stuck-creep detection in `CreepJob.moveToTarget`.
-  - [ ] Avoid running repeated `room.find()` calls every tick inside every creep — cache per-tick room queries in `RoomManager`.
+  - [x] Avoid running repeated `room.find()` calls every tick inside every creep — per-tick `RoomCache` implemented.
 
 ---
 
@@ -108,8 +109,10 @@ Goal: Grow into a multi-room empire.
 - [x] **Remote Mining (RCL 4+ Storage-gated)**: Implemented `Scout`, `Reserver`, `RemoteHarvester`, `RemoteHauler`, and remote `Defender` dispatch (auto-activates once RCL 4 + Storage are online).
 - [x] **Multi-Room Claiming (`roomqueue`)**: Implemented `Claimer`, `Pioneer`, `RoomPlanner.planInitialSpawn`, and `global.expand(roomName)` via `Memory.roomqueue`.
 - [ ] **Minerals, Labs & Terminal (RCL 6+)**:
-  - Build `Extractor` + mineral harvester (Zynthium `Z` in `W29S22`).
+  - Build `Extractor` + mineral harvester (`Z` in `W29S22`, `K` in `W29S24`, Ultra `U` in `W28S25`).
   - Add `Terminal` trading/balancing between owned rooms and basic lab reactions/boosts.
+- [ ] **PvP Defense (Before Respawn Zone Drops)**:
+  - Tower focus-fire targeting, rampart-hugging defenders, and dynamic wall/rampart fortification caps.
 
 ---
 
@@ -117,4 +120,4 @@ Goal: Grow into a multi-room empire.
 - [x] **Populate `Memory.stats`**: Records tick, CPU used/limit/bucket, per-room controller progress & %, and creep counts by role in `WorldManager`.
 - [x] **Add `RoomVisual` HUD**: Lightweight per-room overlay in `RoomManager` showing RCL %, energy, creep counts, and DEFCON alerts.
 - [x] **Local Status CLI (`npm run status`)**: Live terminal dashboard (`scripts/status.js`) pulling room objects, 1h economy analytics, creep roster, and `--map` 50×50 room renderer via `SCREEPS_TOKEN`.
-- [ ] **Expand Unit Tests (`test/unit/`)**: `SpawnManager.buildBody` is covered; add tests for `WorldManager`, `RoomPlanner`, and creep role state transitions.
+- [x] **Expand Unit Tests (`test/unit/`)**: Covered `main`, `WorldManager`, `SpawnManager`, `LinkManager`, `WallPlanner`, `RoomPlanner`, `Hauler`, and `Upgrader`.
