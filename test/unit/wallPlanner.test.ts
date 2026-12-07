@@ -56,11 +56,36 @@ describe("WallPlanner.computeExitWallPlan", () => {
       }
     };
 
-    const tiles = WallPlanner.computeMinCutWallPlan(terrain, [{ x1: 22, x2: 28, y1: 22, y2: 28 }]);
+    const tiles = WallPlanner.computeMinCutWallPlan(terrain, [{ pad: 3, x: 25, y: 25 }]);
     // Min-cut must pick the 2-tile choke at (24,15) & (25,15) instead of 28+ tiles along y=2!
     assert.equal(tiles.length, 2);
     const coords = new Set(tiles.map(t => `${t.x},${t.y}`));
     assert.isTrue(coords.has("24,15"));
     assert.isTrue(coords.has("25,15"));
+  });
+
+  it("min-cut walkable BFS padding does not bleed through solid terrain walls", () => {
+    // Seed at (25,16) sits directly behind a solid rock wall at y=15 (with a 2-tile choke far away at x=10..11).
+    // A naive rectangle of pad=2 would bleed through y=15 into (25,14) on the exit side!
+    const terrain = {
+      get(x: number, y: number): number {
+        if (y === 0 && x >= 10 && x <= 35) {
+          return 0;
+        }
+        if (x === 0 || x === 49 || y === 0 || y === 49) {
+          return 1;
+        }
+        if (y === 15 && x !== 10 && x !== 11) {
+          return 1;
+        }
+        return 0;
+      }
+    };
+
+    const tiles = WallPlanner.computeMinCutWallPlan(terrain, [{ pad: 2, x: 25, y: 16 }]);
+    assert.equal(tiles.length, 2);
+    const coords = new Set(tiles.map(t => `${t.x},${t.y}`));
+    assert.isTrue(coords.has("10,15"));
+    assert.isTrue(coords.has("11,15"));
   });
 });

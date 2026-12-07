@@ -37,10 +37,10 @@ export class WallPlanner {
     }
 
     const terrain = this.room.getTerrain();
-    const protectedRects = this.getProtectedRects();
+    const protectedSeeds = this.getProtectedSeeds();
     const tiles =
-      protectedRects.length > 0
-        ? WallPlanner.computeMinCutWallPlan(terrain, protectedRects)
+      protectedSeeds.length > 0
+        ? WallPlanner.computeMinCutWallPlan(terrain, protectedSeeds)
         : WallPlanner.computeExitWallPlan(terrain);
 
     // Promote any planned tile that already has a road to a rampart gate
@@ -118,19 +118,12 @@ export class WallPlanner {
   }
 
   /**
-   * Collects protected zones around core base structures (spawns, extensions, storage, towers,
-   * links, controller, and sources) with a 3-tile buffer so enemies cannot ranged-attack over walls.
+   * Collects protected seed points around core base structures (spawns, extensions, storage,
+   * towers, links, terminal), controller, sources, and minerals.
+   * Each seed is expanded by BFS walkable steps so protection never bleeds through solid rock walls.
    */
-  private getProtectedRects(): { x1: number; y1: number; x2: number; y2: number }[] {
-    const rects: { x1: number; y1: number; x2: number; y2: number }[] = [];
-    const addPoint = (x: number, y: number, pad: number): void => {
-      rects.push({
-        x1: Math.max(2, x - pad),
-        x2: Math.min(47, x + pad),
-        y1: Math.max(2, y - pad),
-        y2: Math.min(47, y + pad)
-      });
-    };
+  private getProtectedSeeds(): { x: number; y: number; pad: number }[] {
+    const seeds: { x: number; y: number; pad: number }[] = [];
 
     const myStructs = this.room.find(FIND_MY_STRUCTURES);
     for (const s of myStructs) {
@@ -142,30 +135,36 @@ export class WallPlanner {
         s.structureType === STRUCTURE_LINK ||
         s.structureType === STRUCTURE_TERMINAL
       ) {
-        addPoint(s.pos.x, s.pos.y, 3);
+        seeds.push({ pad: 3, x: s.pos.x, y: s.pos.y });
       }
     }
 
     if (this.room.controller) {
-      addPoint(this.room.controller.pos.x, this.room.controller.pos.y, 2);
+      seeds.push({ pad: 2, x: this.room.controller.pos.x, y: this.room.controller.pos.y });
     }
 
     const sources = this.room.find(FIND_SOURCES);
     for (const src of sources) {
-      addPoint(src.pos.x, src.pos.y, 2);
+      seeds.push({ pad: 2, x: src.pos.x, y: src.pos.y });
     }
 
-    return rects;
+    const minerals = this.room.find(FIND_MINERALS);
+    for (const min of minerals) {
+      seeds.push({ pad: 2, x: min.pos.x, y: min.pos.y });
+    }
+
+    return seeds;
   }
 
   /**
    * Dinic's Max-Flow Minimum-Cut on the 50x50 room grid.
-   * Finds the mathematically smallest set of buildable tiles (2..47) that completely separates
-   * all protected zones from all room exits, automatically hugging natural terrain choke points.
+   * Objective: minimize the total number of buildable wall/rampart tiles (capacity 1 each)
+   * separating all walkable-padded protected seeds from all room exits, breaking ties in favor
+   * of the cut closest to the base (smallest enclosed area).
    */
   public static computeMinCutWallPlan(
     terrain: { get(x: number, y: number): number },
-    protectedRects: { x1: number; y1: number; x2: number; y2: number }[]
+    protectedSeeds: { x: number; y: number; pad: number }[]
   ): WallPlanTile[] {
     // Tile states: 0 = unbuildable/wall, 1 = normal buildable, 2 = protected (cannot be cut), 3 = exit zone (sink)
     const grid = new Uint8Array(2500);
@@ -202,13 +201,40 @@ export class WallPlanner {
       }
     }
 
-    // Mark protected core tiles (2) — never overwrite exit-zone tiles (3)
-    for (const r of protectedRects) {
-      for (let y = r.y1; y <= r.y2; y++) {
-        for (let x = r.x1; x <= r.x2; x++) {
-          const idx = y * 50 + x;
-          if (grid[idx] === 1) {
-            grid[idx] = 2;
+    // Mark protected core tiles (2) via walkable BFS from each seed so protection never bleeds through walls
+    for (const seed of protectedSeeds) {
+      const dist = new Int8Array(2500).fill(-1);
+      const startKey = seed.y * 50 + seed.x;
+      dist[startKey] = 0;
+      const sq: number[] = [startKey];
+      let sHead = 0;
+
+      while (sHead < sq.length) {
+        const k = sq[sHead++];
+        const d = dist[k];
+        if (grid[k] === 1) {
+          grid[k] = 2;
+        }
+        if (d >= seed.pad) {
+          continue;
+        }
+        const cx = k % 50;
+        const cy = Math.floor(k / 50);
+        for (let dx = -1; dx <= 1; dx++) {
+          for (let dy = -1; dy <= 1; dy++) {
+            if (dx === 0 && dy === 0) {
+              continue;
+            }
+            const nx = cx + dx;
+            const ny = cy + dy;
+            if (nx < 2 || nx > 47 || ny < 2 || ny > 47) {
+              continue;
+            }
+            const nk = ny * 50 + nx;
+            if (dist[nk] === -1 && grid[nk] !== 0) {
+              dist[nk] = d + 1;
+              sq.push(nk);
+            }
           }
         }
       }
