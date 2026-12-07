@@ -10,12 +10,19 @@ export interface RoomWallPlan {
   computedAt: number;
 }
 
+interface FlowEdge {
+  to: number;
+  rev: number;
+  cap: number;
+}
+
 const MAX_WALL_SITES = 5;
+const INF = 1e6;
 
 /**
- * Computes an airtight exit-perimeter wall & rampart plan (2 tiles inward from every room exit)
- * using a 2-step exit flood-fill, stores it in RoomMemory, renders a lightweight preview,
- * and builds the planned walls/ramparts when enabled.
+ * Computes a tight, airtight Minimum-Cut (Dinic max-flow) wall & rampart perimeter
+ * that uses natural terrain choke points to enclose the room's base structures,
+ * stores it in RoomMemory, previews it via RoomVisual, and builds it when enabled.
  */
 export class WallPlanner {
   private room: Room;
@@ -30,7 +37,11 @@ export class WallPlanner {
     }
 
     const terrain = this.room.getTerrain();
-    const tiles = WallPlanner.computeExitWallPlan(terrain);
+    const protectedRects = this.getProtectedRects();
+    const tiles =
+      protectedRects.length > 0
+        ? WallPlanner.computeMinCutWallPlan(terrain, protectedRects)
+        : WallPlanner.computeExitWallPlan(terrain);
 
     // Promote any planned tile that already has a road to a rampart gate
     const roads = this.room.find(FIND_STRUCTURES, { filter: s => s.structureType === STRUCTURE_ROAD });
@@ -107,17 +118,236 @@ export class WallPlanner {
   }
 
   /**
-   * Pure 2-step BFS from all walkable border exit tiles (x=0, x=49, y=0, y=49).
-   * Every walkable tile at exact Chebyshev distance 2 from an exit forms a mathematically airtight perimeter
-   * inside legal buildable coordinates (2..47). Contiguous segments get a center rampart gate.
+   * Collects protected zones around core base structures (spawns, extensions, storage, towers,
+   * links, controller, and sources) with a 3-tile buffer so enemies cannot ranged-attack over walls.
+   */
+  private getProtectedRects(): { x1: number; y1: number; x2: number; y2: number }[] {
+    const rects: { x1: number; y1: number; x2: number; y2: number }[] = [];
+    const addPoint = (x: number, y: number, pad: number): void => {
+      rects.push({
+        x1: Math.max(2, x - pad),
+        x2: Math.min(47, x + pad),
+        y1: Math.max(2, y - pad),
+        y2: Math.min(47, y + pad)
+      });
+    };
+
+    const myStructs = this.room.find(FIND_MY_STRUCTURES);
+    for (const s of myStructs) {
+      if (
+        s.structureType === STRUCTURE_SPAWN ||
+        s.structureType === STRUCTURE_STORAGE ||
+        s.structureType === STRUCTURE_TOWER ||
+        s.structureType === STRUCTURE_EXTENSION ||
+        s.structureType === STRUCTURE_LINK ||
+        s.structureType === STRUCTURE_TERMINAL
+      ) {
+        addPoint(s.pos.x, s.pos.y, 3);
+      }
+    }
+
+    if (this.room.controller) {
+      addPoint(this.room.controller.pos.x, this.room.controller.pos.y, 2);
+    }
+
+    const sources = this.room.find(FIND_SOURCES);
+    for (const src of sources) {
+      addPoint(src.pos.x, src.pos.y, 2);
+    }
+
+    return rects;
+  }
+
+  /**
+   * Dinic's Max-Flow Minimum-Cut on the 50x50 room grid.
+   * Finds the mathematically smallest set of buildable tiles (2..47) that completely separates
+   * all protected zones from all room exits, automatically hugging natural terrain choke points.
+   */
+  public static computeMinCutWallPlan(
+    terrain: { get(x: number, y: number): number },
+    protectedRects: { x1: number; y1: number; x2: number; y2: number }[]
+  ): WallPlanTile[] {
+    // Tile states: 0 = unbuildable/wall, 1 = normal buildable, 2 = protected (cannot be cut), 3 = exit zone (sink)
+    const grid = new Uint8Array(2500);
+    for (let y = 0; y < 50; y++) {
+      for (let x = 0; x < 50; x++) {
+        if (terrain.get(x, y) !== TERRAIN_MASK_WALL) {
+          grid[y * 50 + x] = 1;
+        }
+      }
+    }
+
+    // Mark exit-zone tiles (border exits + 1 tile inward, which are illegal for walls) as sink (3)
+    for (let i = 0; i < 50; i++) {
+      const borderCoords: [number, number][] = [
+        [i, 0],
+        [i, 49],
+        [0, i],
+        [49, i]
+      ];
+      for (const [bx, by] of borderCoords) {
+        if (grid[by * 50 + bx] === 0) {
+          continue;
+        }
+        grid[by * 50 + bx] = 3;
+        for (let dx = -1; dx <= 1; dx++) {
+          for (let dy = -1; dy <= 1; dy++) {
+            const nx = bx + dx;
+            const ny = by + dy;
+            if (nx >= 0 && nx < 50 && ny >= 0 && ny < 50 && grid[ny * 50 + nx] !== 0) {
+              grid[ny * 50 + nx] = 3;
+            }
+          }
+        }
+      }
+    }
+
+    // Mark protected core tiles (2) — never overwrite exit-zone tiles (3)
+    for (const r of protectedRects) {
+      for (let y = r.y1; y <= r.y2; y++) {
+        for (let x = r.x1; x <= r.x2; x++) {
+          const idx = y * 50 + x;
+          if (grid[idx] === 1) {
+            grid[idx] = 2;
+          }
+        }
+      }
+    }
+
+    // Vertex-splitting graph: node 0..2499 = in(x,y), 2500..4999 = out(x,y), SOURCE = 5000, SINK = 5001
+    const SOURCE = 5000;
+    const SINK = 5001;
+    const adj: FlowEdge[][] = Array.from({ length: 5002 }, () => []);
+
+    const addEdge = (u: number, v: number, cap: number): void => {
+      const fwd: FlowEdge = { cap, rev: adj[v].length, to: v };
+      const bwd: FlowEdge = { cap: 0, rev: adj[u].length, to: u };
+      adj[u].push(fwd);
+      adj[v].push(bwd);
+    };
+
+    for (let y = 0; y < 50; y++) {
+      for (let x = 0; x < 50; x++) {
+        const idx = y * 50 + x;
+        const state = grid[idx];
+        if (state === 0) {
+          continue;
+        }
+
+        const inNode = idx;
+        const outNode = idx + 2500;
+
+        if (state === 2) {
+          addEdge(SOURCE, inNode, INF);
+          addEdge(inNode, outNode, INF);
+        } else if (state === 3) {
+          addEdge(inNode, outNode, INF);
+          addEdge(outNode, SINK, INF);
+        } else {
+          // Normal buildable tile: capacity 1 so min-cut minimizes total wall tiles
+          addEdge(inNode, outNode, 1);
+        }
+
+        for (let dx = -1; dx <= 1; dx++) {
+          for (let dy = -1; dy <= 1; dy++) {
+            if (dx === 0 && dy === 0) {
+              continue;
+            }
+            const nx = x + dx;
+            const ny = y + dy;
+            if (nx < 0 || nx >= 50 || ny < 0 || ny >= 50) {
+              continue;
+            }
+            const nIdx = ny * 50 + nx;
+            if (grid[nIdx] !== 0) {
+              addEdge(outNode, nIdx, INF);
+            }
+          }
+        }
+      }
+    }
+
+    // Dinic's max-flow
+    const level = new Int32Array(5002);
+    const bfs = (): boolean => {
+      level.fill(-1);
+      const q: number[] = [SOURCE];
+      level[SOURCE] = 0;
+      let head = 0;
+      while (head < q.length) {
+        const u = q[head++];
+        for (const e of adj[u]) {
+          if (e.cap > 0 && level[e.to] === -1) {
+            level[e.to] = level[u] + 1;
+            if (e.to === SINK) {
+              return true;
+            }
+            q.push(e.to);
+          }
+        }
+      }
+      return level[SINK] !== -1;
+    };
+
+    const ptr = new Int32Array(5002);
+    const dfs = (u: number, pushed: number): number => {
+      if (u === SINK || pushed === 0) {
+        return pushed;
+      }
+      for (; ptr[u] < adj[u].length; ptr[u]++) {
+        const e = adj[u][ptr[u]];
+        if (e.cap > 0 && level[e.to] === level[u] + 1) {
+          const tr = dfs(e.to, Math.min(pushed, e.cap));
+          if (tr > 0) {
+            e.cap -= tr;
+            adj[e.to][e.rev].cap += tr;
+            return tr;
+          }
+        }
+      }
+      return 0;
+    };
+
+    while (bfs()) {
+      ptr.fill(0);
+      while (dfs(SOURCE, INF) > 0) {
+        // saturate blocking flow
+      }
+    }
+
+    // Extract min-cut: tiles where inNode is reachable from SOURCE in residual graph, but outNode is not
+    const reachable = new Uint8Array(5002);
+    const rq: number[] = [SOURCE];
+    reachable[SOURCE] = 1;
+    let rHead = 0;
+    while (rHead < rq.length) {
+      const u = rq[rHead++];
+      for (const e of adj[u]) {
+        if (e.cap > 0 && reachable[e.to] === 0) {
+          reachable[e.to] = 1;
+          rq.push(e.to);
+        }
+      }
+    }
+
+    const cutKeys = new Set<number>();
+    for (let idx = 0; idx < 2500; idx++) {
+      if (grid[idx] === 1 && reachable[idx] === 1 && reachable[idx + 2500] === 0) {
+        cutKeys.add(idx);
+      }
+    }
+
+    return WallPlanner.segmentAndAddGates(cutKeys);
+  }
+
+  /**
+   * Fallback 2-step exit BFS when no structures exist yet.
    */
   public static computeExitWallPlan(terrain: { get(x: number, y: number): number }): WallPlanTile[] {
     const isWalkable = (x: number, y: number): boolean => terrain.get(x, y) !== TERRAIN_MASK_WALL;
-
     const dist = new Int8Array(2500).fill(-1);
     const queue: number[] = [];
 
-    // Seed distance 0 with all walkable exit tiles on room borders
     for (let i = 0; i < 50; i++) {
       const borderCoords: [number, number][] = [
         [i, 0],
@@ -134,7 +364,6 @@ export class WallPlanner {
       }
     }
 
-    // Expand 2 steps inward (8-directional Chebyshev distance)
     let head = 0;
     const rawWallKeys = new Set<number>();
     while (head < queue.length) {
@@ -172,11 +401,14 @@ export class WallPlanner {
       }
     }
 
-    // Group connected wall tiles into segments so each exit segment gets a rampart gate in the middle
+    return WallPlanner.segmentAndAddGates(rawWallKeys);
+  }
+
+  private static segmentAndAddGates(wallKeys: Set<number>): WallPlanTile[] {
     const visited = new Set<number>();
     const result: WallPlanTile[] = [];
 
-    for (const startKey of rawWallKeys) {
+    for (const startKey of wallKeys) {
       if (visited.has(startKey)) {
         continue;
       }
@@ -200,7 +432,7 @@ export class WallPlanner {
             const nx = x + dx;
             const ny = y + dy;
             const nKey = ny * 50 + nx;
-            if (rawWallKeys.has(nKey) && !visited.has(nKey)) {
+            if (wallKeys.has(nKey) && !visited.has(nKey)) {
               visited.add(nKey);
               segQueue.push(nKey);
             }
@@ -212,7 +444,6 @@ export class WallPlanner {
       const midIdx = Math.floor(segment.length / 2);
 
       for (let i = 0; i < segment.length; i++) {
-        // Place a rampart gate at the midpoint (and 2nd gate for wide segments >= 8 tiles)
         const isGate = i === midIdx || (segment.length >= 8 && i === midIdx - 1);
         result.push({
           type: isGate ? "rampart" : "wall",
