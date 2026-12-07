@@ -31,9 +31,16 @@ export class WallPlanner {
     this.room = room;
   }
 
-  public ensurePlan(): RoomWallPlan {
+  public ensurePlan(): RoomWallPlan | null {
     if (this.room.memory.wallPlan && Array.isArray(this.room.memory.wallPlan.tiles)) {
       return this.room.memory.wallPlan;
+    }
+
+    const hasSpawnOrSite =
+      this.room.find(FIND_MY_SPAWNS).length > 0 ||
+      this.room.find(FIND_CONSTRUCTION_SITES, { filter: s => s.structureType === STRUCTURE_SPAWN }).length > 0;
+    if (!hasSpawnOrSite) {
+      return null;
     }
 
     const terrain = this.room.getTerrain();
@@ -41,7 +48,13 @@ export class WallPlanner {
     const roads = this.room.find(FIND_STRUCTURES, { filter: s => s.structureType === STRUCTURE_ROAD });
     const roadKeys = new Set(roads.map(r => r.pos.y * 50 + r.pos.x));
     const spawns = this.room.find(FIND_MY_SPAWNS);
-    const origin = spawns.length > 0 ? { x: spawns[0].pos.x, y: spawns[0].pos.y } : undefined;
+    const spawnSites = this.room.find(FIND_CONSTRUCTION_SITES, { filter: s => s.structureType === STRUCTURE_SPAWN });
+    const origin =
+      spawns.length > 0
+        ? { x: spawns[0].pos.x, y: spawns[0].pos.y }
+        : spawnSites.length > 0
+          ? { x: spawnSites[0].pos.x, y: spawnSites[0].pos.y }
+          : undefined;
 
     const tiles =
       protectedSeeds.length > 0
@@ -59,7 +72,7 @@ export class WallPlanner {
 
   public run(): void {
     const plan = this.ensurePlan();
-    if (!plan.buildEnabled) {
+    if (!plan || !plan.buildEnabled) {
       return;
     }
 
@@ -114,24 +127,31 @@ export class WallPlanner {
   }
 
   /**
-   * Collects protected seed points around core base structures (spawns, extensions, storage,
-   * towers, links, terminal), controller, sources, and minerals.
-   * Each seed is expanded by BFS walkable steps so protection never bleeds through solid rock walls.
+   * Collects protected seed points around core base structures & sites (spawns get a 10-tile
+   * walkable base-footprint pad so new rooms reserve plenty of unified build space),
+   * plus controller, sources, and minerals.
    */
   private getProtectedSeeds(): { x: number; y: number; pad: number }[] {
     const seeds: { x: number; y: number; pad: number }[] = [];
+    const isCoreType = (t: StructureConstant): boolean =>
+      t === STRUCTURE_SPAWN ||
+      t === STRUCTURE_STORAGE ||
+      t === STRUCTURE_TOWER ||
+      t === STRUCTURE_EXTENSION ||
+      t === STRUCTURE_LINK ||
+      t === STRUCTURE_TERMINAL;
 
     const myStructs = this.room.find(FIND_MY_STRUCTURES);
     for (const s of myStructs) {
-      if (
-        s.structureType === STRUCTURE_SPAWN ||
-        s.structureType === STRUCTURE_STORAGE ||
-        s.structureType === STRUCTURE_TOWER ||
-        s.structureType === STRUCTURE_EXTENSION ||
-        s.structureType === STRUCTURE_LINK ||
-        s.structureType === STRUCTURE_TERMINAL
-      ) {
-        seeds.push({ pad: 3, x: s.pos.x, y: s.pos.y });
+      if (isCoreType(s.structureType)) {
+        seeds.push({ pad: s.structureType === STRUCTURE_SPAWN ? 10 : 3, x: s.pos.x, y: s.pos.y });
+      }
+    }
+
+    const mySites = this.room.find(FIND_MY_CONSTRUCTION_SITES);
+    for (const site of mySites) {
+      if (isCoreType(site.structureType)) {
+        seeds.push({ pad: site.structureType === STRUCTURE_SPAWN ? 10 : 3, x: site.pos.x, y: site.pos.y });
       }
     }
 
