@@ -551,7 +551,7 @@ export class SpawnManager {
     }
 
     if (role === "hauler" || role === "remoteHauler") {
-      const haulerMaxParts = role === "remoteHauler" ? 26 : 16;
+      const haulerMaxParts = role === "remoteHauler" ? 32 : 16;
       while (remaining >= 100 && body.length + 2 <= haulerMaxParts) {
         body.push(CARRY, MOVE);
         remaining -= 100;
