@@ -305,8 +305,8 @@ export class RoomPlanner {
     const queue: { x: number; y: number; dist: number }[] = [{ dist: 0, x: spawn.pos.x, y: spawn.pos.y }];
     visited.add(spawn.pos.y * 50 + spawn.pos.x);
 
-    const openCandidates: { x: number; y: number }[] = [];
-    const fallbackCandidates: { x: number; y: number }[] = [];
+    const openCandidates: { x: number; y: number; manhattan: number; dist: number }[] = [];
+    const fallbackCandidates: { x: number; y: number; manhattan: number; dist: number }[] = [];
 
     let head = 0;
     while (head < queue.length) {
@@ -326,11 +326,12 @@ export class RoomPlanner {
           !(controller && controller.pos.inRangeTo(curr.x, curr.y, 2));
 
         if (validTile) {
+          const manhattan = Math.abs(curr.x - spawn.pos.x) + Math.abs(curr.y - spawn.pos.y);
           const openNeighbors = this.countWalkableNeighbors(curr.x, curr.y, terrain);
           if (openNeighbors >= 5) {
-            openCandidates.push({ x: curr.x, y: curr.y });
+            openCandidates.push({ dist: curr.dist, manhattan, x: curr.x, y: curr.y });
           } else if (openNeighbors >= 4) {
-            fallbackCandidates.push({ x: curr.x, y: curr.y });
+            fallbackCandidates.push({ dist: curr.dist, manhattan, x: curr.x, y: curr.y });
           }
         }
       }
@@ -361,6 +362,13 @@ export class RoomPlanner {
         }
       }
     }
+
+    const byRhombus = (
+      a: { manhattan: number; dist: number },
+      b: { manhattan: number; dist: number }
+    ): number => a.manhattan - b.manhattan || a.dist - b.dist;
+    openCandidates.sort(byRhombus);
+    fallbackCandidates.sort(byRhombus);
 
     return openCandidates.concat(fallbackCandidates);
   }
