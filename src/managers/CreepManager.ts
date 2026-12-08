@@ -4,6 +4,7 @@ import { CreepJob } from "creeps/CreepJob";
 import { Defender } from "creeps/Defender";
 import { Harvester } from "creeps/Harvester";
 import { Hauler } from "creeps/Hauler";
+import { MineralHarvester } from "creeps/MineralHarvester";
 import { Pioneer } from "creeps/Pioneer";
 import { RemoteHarvester } from "creeps/RemoteHarvester";
 import { RemoteHauler } from "creeps/RemoteHauler";
@@ -51,6 +52,8 @@ export class CreepManager {
         return new Builder(creep);
       case "defender":
         return new Defender(creep);
+      case "mineralHarvester":
+        return new MineralHarvester(creep);
       case "scout":
         return new Scout(creep);
       case "reserver":

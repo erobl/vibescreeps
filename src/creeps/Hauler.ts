@@ -58,6 +58,21 @@ export class Hauler extends CreepJob {
       }
     }
 
+    // Keep Terminal stocked with 10k energy for inter-room balancing once Storage has a healthy buffer
+    const terminal = this.creep.room.terminal;
+    if (
+      terminal &&
+      this.creep.room.storage &&
+      this.creep.room.storage.store[RESOURCE_ENERGY] > 80000 &&
+      terminal.store[RESOURCE_ENERGY] < 10000 &&
+      terminal.store.getFreeCapacity(RESOURCE_ENERGY) > 0
+    ) {
+      if (this.creep.transfer(terminal, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {
+        this.moveToTarget(terminal, "#ffffff");
+      }
+      return;
+    }
+
     if (this.creep.room.storage && this.creep.room.storage.store.getFreeCapacity(RESOURCE_ENERGY) > 0) {
       if (this.creep.transfer(this.creep.room.storage, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {
         this.moveToTarget(this.creep.room.storage, "#ffffff");

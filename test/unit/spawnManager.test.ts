@@ -101,10 +101,19 @@ describe("SpawnManager.buildBody", () => {
     // Builder scales up to 24 parts when storage >= 50k
     const bigBuilder = SpawnManager.buildBody("builder", 1800, { hasStorage: true, storageEnergy: 80000, rcl: 5 });
     assert.equal(bigBuilder.length, 24);
+
+    // RCL 5 with >= 50k storage spawns 12-WORK upgrader for 2x12W consolidation
+    const rcl5Upg = SpawnManager.buildBody("upgrader", 1800, { hasStorage: true, storageEnergy: 60000, rcl: 5 });
+    assert.equal(rcl5Upg.filter(p => p === "work").length, 12);
   });
 
-  it("builds expansion bodies (claimer and pioneer)", () => {
+  it("builds expansion and RCL 6 mineralHarvester bodies", () => {
     assert.deepEqual(SpawnManager.buildBody("claimer", 750), ["claim", "move", "move", "move"]);
     assert.equal(SpawnManager.buildBody("pioneer", 1300).length, 18);
+
+    const minHarv = SpawnManager.buildBody("mineralHarvester", 2300);
+    assert.equal(minHarv.filter(p => p === "work").length, 12);
+    assert.equal(minHarv.filter(p => p === "carry").length, 2);
+    assert.equal(minHarv.filter(p => p === "move").length, 7);
   });
 });

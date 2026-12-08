@@ -89,17 +89,25 @@ export class RoomPlanner {
       );
     }
 
-    // 7. Roads from spawn to sources and controller (RCL 2+)
+    // 7. Terminal & Extractor (RCL 6+)
+    if (rcl >= 6 && activeSites < MAX_CONCURRENT_SITES) {
+      activeSites = this.planTerminal(spawn, activeSites);
+    }
+    if (rcl >= 6 && activeSites < MAX_CONCURRENT_SITES) {
+      activeSites = this.planExtractor(activeSites);
+    }
+
+    // 8. Roads from spawn to sources and controller (RCL 2+)
     if (rcl >= 2 && activeSites < MAX_CONCURRENT_SITES) {
       activeSites = this.planCoreRoads(spawn, controller, activeSites);
     }
 
-    // 8. Checkerboard lattice roads around built base structures once all buildings & core roads are done (RCL 3+)
+    // 9. Checkerboard lattice roads around built base structures once all buildings & core roads are done (RCL 3+)
     if (rcl >= 3 && activeSites === 0) {
       this.planBaseRoads(spawn, activeSites);
     }
 
-    // 9. Refresh cached next-RCL building preview in RoomMemory
+    // 10. Refresh cached next-RCL building preview in RoomMemory
     this.updateBuildPreview(spawn, controller, rcl);
   }
 
@@ -125,6 +133,12 @@ export class RoomPlanner {
       } else if (item.type === STRUCTURE_STORAGE) {
         color = "#44ddff";
         label = "S";
+      } else if (item.type === STRUCTURE_TERMINAL) {
+        color = "#ffaa44";
+        label = "M";
+      } else if (item.type === STRUCTURE_EXTRACTOR) {
+        color = "#44ffaa";
+        label = "X";
       }
 
       visual.circle(item.x, item.y, {
@@ -417,7 +431,8 @@ export class RoomPlanner {
         }
       }
       if (linksRemaining > 0) {
-        const sources = this.room.find(FIND_SOURCES);
+        const refPos = this.room.storage ? this.room.storage.pos : spawn.pos;
+        const sources = this.room.find(FIND_SOURCES).sort((a, b) => refPos.getRangeTo(b.pos) - refPos.getRangeTo(a.pos));
         for (const source of sources) {
           if (linksRemaining <= 0) {
             break;
@@ -460,6 +475,24 @@ export class RoomPlanner {
     }
     if (targetRcl >= 4) {
       takeCheckerboard(STRUCTURE_STORAGE, CONTROLLER_STRUCTURES[STRUCTURE_STORAGE][targetRcl]);
+    }
+    if (targetRcl >= 6) {
+      if (countOf(STRUCTURE_TERMINAL) === 0) {
+        const termPos =
+          (this.room.storage
+            ? this.findNearbyBuildableTile(this.room.storage.pos, 2, spawn.pos, reserved)
+            : null) ?? (candIdx < candidates.length ? candidates[candIdx++] : null);
+        if (termPos) {
+          items.push({ type: STRUCTURE_TERMINAL, x: termPos.x, y: termPos.y });
+          reserved.add(termPos.y * 50 + termPos.x);
+        }
+      }
+      if (countOf(STRUCTURE_EXTRACTOR) === 0) {
+        const minerals = this.room.find(FIND_MINERALS);
+        if (minerals.length > 0) {
+          items.push({ type: STRUCTURE_EXTRACTOR, x: minerals[0].pos.x, y: minerals[0].pos.y });
+        }
+      }
     }
 
     this.room.memory.buildPreview = { items, targetRcl };
@@ -520,8 +553,9 @@ export class RoomPlanner {
       }
     }
 
-    // 3. Source Links (RCL 6+, adjacent to each source container so static miners can deposit directly)
-    const sources = this.room.find(FIND_SOURCES);
+    // 3. Source Links (RCL 6+): sort farthest from Storage first so the longest haul route is eliminated first
+    const refPos = this.room.storage ? this.room.storage.pos : spawn.pos;
+    const sources = this.room.find(FIND_SOURCES).sort((a, b) => refPos.getRangeTo(b.pos) - refPos.getRangeTo(a.pos));
     for (const source of sources) {
       if (remaining <= 0 || sites >= MAX_CONCURRENT_SITES) {
         break;
@@ -541,6 +575,47 @@ export class RoomPlanner {
     }
 
     return sites;
+  }
+
+  private planTerminal(spawn: StructureSpawn, activeSites: number): number {
+    if (activeSites >= MAX_CONCURRENT_SITES || this.room.terminal) {
+      return activeSites;
+    }
+    const existingSite = this.room.find(FIND_CONSTRUCTION_SITES, {
+      filter: s => s.structureType === STRUCTURE_TERMINAL
+    });
+    if (existingSite.length > 0) {
+      return activeSites;
+    }
+
+    const pos =
+      (this.room.storage ? this.findNearbyBuildableTile(this.room.storage.pos, 2, spawn.pos) : null) ??
+      this.getCheckerboardCandidates(spawn)[0];
+    if (pos && this.room.createConstructionSite(pos.x, pos.y, STRUCTURE_TERMINAL) === OK) {
+      return activeSites + 1;
+    }
+    return activeSites;
+  }
+
+  private planExtractor(activeSites: number): number {
+    if (activeSites >= MAX_CONCURRENT_SITES) {
+      return activeSites;
+    }
+    const existing =
+      this.room.find(FIND_MY_STRUCTURES, { filter: s => s.structureType === STRUCTURE_EXTRACTOR }).length +
+      this.room.find(FIND_CONSTRUCTION_SITES, { filter: s => s.structureType === STRUCTURE_EXTRACTOR }).length;
+    if (existing > 0) {
+      return activeSites;
+    }
+
+    const minerals = this.room.find(FIND_MINERALS);
+    if (minerals.length > 0) {
+      const mPos = minerals[0].pos;
+      if (this.room.createConstructionSite(mPos.x, mPos.y, STRUCTURE_EXTRACTOR) === OK) {
+        return activeSites + 1;
+      }
+    }
+    return activeSites;
   }
 
   private findNearbyBuildableTile(

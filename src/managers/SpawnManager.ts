@@ -8,6 +8,7 @@ export interface RoleTargets {
   upgrader: number;
   builder: number;
   defender: number;
+  mineralHarvester: number;
 }
 
 export interface BodyBuildOptions {
@@ -139,6 +140,7 @@ export class SpawnManager {
       defender: 0,
       harvester: 0,
       hauler: 0,
+      mineralHarvester: 0,
       upgrader: 0
     };
 
@@ -177,10 +179,10 @@ export class SpawnManager {
     const controller = this.room.controller;
     const ctrlContainer =
       controller !== undefined ? cache.containers.find(c => c.pos.inRangeTo(controller.pos, 3)) : undefined;
-    const { controllerLink, storageLink } =
+    const { controllerLink, sourceLinks, storageLink } =
       cache.links.length >= 2
         ? LinkManager.classifyLinks(cache.links, controller, this.room.storage, sources)
-        : { controllerLink: undefined, storageLink: undefined };
+        : { controllerLink: undefined, sourceLinks: [], storageLink: undefined };
     const hasLinkNetwork = Boolean(controllerLink && storageLink);
     const ctrlContainerFull = hasLinkNetwork
       ? (controllerLink?.store[RESOURCE_ENERGY] ?? 0) >= 600
@@ -190,16 +192,25 @@ export class SpawnManager {
     const harvesterTarget =
       sourceContainers.length > 0 ? Math.max(sources.length, sourceContainers.length) : Math.max(3, sources.length);
 
-    let haulerTarget = sourceContainers.length > 0 ? Math.max(1, sourceContainers.length) : 0;
+    // At RCL 6+, sources with a Source Link beam energy directly and no longer need dedicated haulers
+    const unlinkedContainers = sourceContainers.filter(
+      c => !sourceLinks.some(l => l.pos.inRangeTo(c.pos, 2))
+    );
+    const baseHaulers = sourceContainers.length > 0 ? Math.max(1, unlinkedContainers.length) : 0;
+    let haulerTarget = baseHaulers;
     if (haulerTarget > 0) {
-      const fullSourceContainers = sourceContainers.filter(c => c.store[RESOURCE_ENERGY] >= 1600).length;
+      const fullUnlinked = unlinkedContainers.filter(c => c.store[RESOURCE_ENERGY] >= 1600).length;
       const ctrlStarved = hasLinkNetwork
         ? (controllerLink?.store[RESOURCE_ENERGY] ?? 0) < 200
         : ctrlContainer !== undefined && ctrlContainer.store[RESOURCE_ENERGY] < 500;
-      if (totalDroppedEnergy > 3000 || (fullSourceContainers >= sourceContainers.length && totalDroppedEnergy > 1500)) {
-        haulerTarget = sourceContainers.length + 2;
-      } else if (totalDroppedEnergy > 800 || fullSourceContainers >= sourceContainers.length || (ctrlStarved && fullSourceContainers > 0)) {
-        haulerTarget = sourceContainers.length + 1;
+      if (totalDroppedEnergy > 3000 || (unlinkedContainers.length > 0 && fullUnlinked >= unlinkedContainers.length && totalDroppedEnergy > 1500)) {
+        haulerTarget = baseHaulers + 2;
+      } else if (
+        totalDroppedEnergy > 800 ||
+        (unlinkedContainers.length > 0 && fullUnlinked >= unlinkedContainers.length) ||
+        (ctrlStarved && fullUnlinked > 0)
+      ) {
+        haulerTarget = baseHaulers + 1;
       }
     }
 
@@ -210,6 +221,9 @@ export class SpawnManager {
       upgraderTarget = 1;
     } else if (this.room.storage && storageEnergy < 20000 && totalDroppedEnergy <= 2000) {
       upgraderTarget = 1;
+    } else if (rcl >= 5 && hasLinkNetwork && this.room.energyCapacityAvailable >= 1600) {
+      // Sweet spot from simulation: 2x 12W upgraders (24 WORK total) saves 1 creep/0.24 CPU over 3x 8W
+      upgraderTarget = storageEnergy > 200000 ? 3 : 2;
     } else if (hasHeavyUpgraders) {
       upgraderTarget = totalDroppedEnergy > 4000 || storageEnergy > 200000 ? 4 : 3;
     } else if (totalDroppedEnergy > 2000 || storageEnergy > 150000) {
@@ -231,6 +245,18 @@ export class SpawnManager {
         ? 1
         : 0;
 
+    // Spawn 1 MineralHarvester at RCL 6+ when an Extractor is built, mineral is available, and Storage/Terminal has room
+    let mineralHarvesterTarget = 0;
+    if (rcl >= 6 && this.room.storage && this.room.storage.store.getFreeCapacity() > 20000) {
+      const hasExtractor = cache.myStructures.some(s => s.structureType === STRUCTURE_EXTRACTOR);
+      if (hasExtractor) {
+        const minerals = this.room.find(FIND_MINERALS);
+        if (minerals.length > 0 && minerals[0].mineralAmount > 0) {
+          mineralHarvesterTarget = 1;
+        }
+      }
+    }
+
     // Spawn defenders when hostiles are present and no active tower with energy can handle them
     const activeTowers = cache.towers.filter(s => s.store[RESOURCE_ENERGY] >= 10);
     const defenderTarget = cache.hostiles.length > 0 && activeTowers.length === 0 ? Math.min(2, cache.hostiles.length) : 0;
@@ -240,6 +266,7 @@ export class SpawnManager {
       defender: defenderTarget,
       harvester: harvesterTarget,
       hauler: haulerTarget,
+      mineralHarvester: mineralHarvesterTarget,
       upgrader: upgraderTarget
     };
   }
@@ -252,7 +279,14 @@ export class SpawnManager {
     if (counts.hauler === 0 && targets.hauler > 0) {
       return "hauler";
     }
-    const priority: (keyof RoleTargets)[] = ["defender", "harvester", "hauler", "upgrader", "builder"];
+    const priority: (keyof RoleTargets)[] = [
+      "defender",
+      "harvester",
+      "hauler",
+      "upgrader",
+      "builder",
+      "mineralHarvester"
+    ];
     for (const role of priority) {
       if (counts[role] < targets[role]) {
         return role;
@@ -608,11 +642,38 @@ export class SpawnManager {
       return body;
     }
 
+    if (role === "mineralHarvester") {
+      if (remaining < 350) {
+        return [];
+      }
+      // 2 CARRY + 1 MOVE base (150e), then scale [WORK, WORK, MOVE] (250e) up to 12 WORK / 2 CARRY / 6 MOVE (1600e)
+      body.push(CARRY, CARRY, MOVE);
+      remaining -= 150;
+      let mWork = 0;
+      while (remaining >= 250 && mWork + 2 <= 12 && body.length + 3 <= 30) {
+        body.push(WORK, WORK, MOVE);
+        remaining -= 250;
+        mWork += 2;
+      }
+      if (mWork === 0 && remaining >= 100) {
+        body.push(WORK);
+      }
+      return body;
+    }
+
     // WORK-heavy stationary upgraders (parked next to controller container/link)
     const lowStorage = hasStorage && storageEnergy < 20000;
     if (role === "upgrader" && !lowStorage && (storageEnergy >= 50000 || hasCtrlContainer) && remaining >= 600) {
       const maxWork =
-        rcl === 8 ? 15 : storageEnergy > 200000 ? 15 : storageEnergy > 100000 ? 12 : storageEnergy >= 50000 ? 8 : 6;
+        rcl === 8
+          ? 15
+          : storageEnergy > 200000
+            ? 15
+            : storageEnergy > 100000 || (rcl >= 5 && storageEnergy >= 50000)
+              ? 12
+              : storageEnergy >= 50000
+                ? 8
+                : 6;
       body.push(CARRY, CARRY, MOVE, MOVE);
       remaining -= 200;
       let workCount = 0;

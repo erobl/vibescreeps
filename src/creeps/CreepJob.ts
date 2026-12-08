@@ -6,6 +6,7 @@ export type CreepRole =
   | "upgrader"
   | "builder"
   | "defender"
+  | "mineralHarvester"
   | "scout"
   | "reserver"
   | "remoteHarvester"

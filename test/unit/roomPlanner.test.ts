@@ -112,6 +112,7 @@ describe("RoomPlanner", () => {
     g.TERRAIN_MASK_WALL = 1;
     g.FIND_MY_SPAWNS = 104;
     g.FIND_SOURCES = 105;
+    g.FIND_MINERALS = 116;
     g.FIND_MY_STRUCTURES = 108;
     g.FIND_STRUCTURES = 107;
     g.FIND_CONSTRUCTION_SITES = 111;
@@ -122,6 +123,8 @@ describe("RoomPlanner", () => {
     g.STRUCTURE_TOWER = "tower";
     g.STRUCTURE_STORAGE = "storage";
     g.STRUCTURE_LINK = "link";
+    g.STRUCTURE_TERMINAL = "terminal";
+    g.STRUCTURE_EXTRACTOR = "extractor";
     g.STRUCTURE_CONTAINER = "container";
     g.STRUCTURE_ROAD = "road";
     g.CONTROLLER_STRUCTURES = {
@@ -247,5 +250,46 @@ describe("RoomPlanner", () => {
         `road at (${r.x},${r.y}) must be on an odd-parity alley tile`
       );
     }
+  });
+
+  it("places RCL 6 3rd Link on the farthest source from Storage and previews Terminal & Extractor", () => {
+    const { createdSites, room } = makeRoomMock({
+      controllerPos: { x: 12, y: 25 },
+      rcl: 6,
+      spawnPos: { x: 25, y: 25 },
+      storagePos: { x: 25, y: 21 }
+    });
+    const origFind = room.find.bind(room);
+    const nearSource = { pos: makePos(24, 15) }; // range 6 from storage
+    const farSource = { pos: makePos(30, 42) }; // range 21 from storage
+    const existingLinks = [
+      { pos: makePos(13, 25), structureType: "link" }, // controller link
+      { pos: makePos(25, 22), structureType: "link" } // storage link
+    ];
+    room.find = (type: number, filterOpts?: { filter: (s: any) => boolean }) => {
+      if (type === (global as any).FIND_SOURCES) {
+        return [nearSource, farSource];
+      }
+      if (type === (global as any).FIND_MINERALS) {
+        return [{ pos: makePos(5, 5) }];
+      }
+      if (type === (global as any).FIND_MY_STRUCTURES) {
+        const list = [...origFind(type), ...existingLinks];
+        return filterOpts?.filter ? list.filter(filterOpts.filter) : list;
+      }
+      return origFind(type, filterOpts);
+    };
+
+    new RoomPlanner(room).run();
+
+    const newLinks = createdSites.filter(s => s.type === "link");
+    assert.equal(newLinks.length, 1);
+    assert.isTrue(
+      Math.max(Math.abs(newLinks[0].x - 30), Math.abs(newLinks[0].y - 42)) <= 2,
+      `expected 3rd link near far source (30,42), got (${newLinks[0].x},${newLinks[0].y})`
+    );
+    const previewTypes = room.memory.buildPreview.items.map((i: any) => i.type);
+    assert.include(previewTypes, "terminal");
+    assert.include(previewTypes, "extractor");
   });
 });
