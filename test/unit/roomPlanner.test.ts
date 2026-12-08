@@ -202,4 +202,43 @@ describe("RoomPlanner", () => {
     const previewLinks = room.memory.buildPreview.items.filter((i: any) => i.type === "link");
     assert.equal(previewLinks.length, 2);
   });
+
+  it("places odd-parity checkerboard roads around built base structures once RCL 3+ buildings are done", () => {
+    const { createdSites, room } = makeRoomMock({
+      controllerPos: { x: 10, y: 10 },
+      rcl: 3,
+      spawnPos: { x: 25, y: 25 }
+    });
+    // Pretend all RCL 3 extensions (10) & tower (1) are already built so activeSites === 0 before planBaseRoads
+    const origFind = room.find.bind(room);
+    const builtStructs = [
+      { pos: makePos(25, 25), structureType: "spawn" },
+      { pos: makePos(25, 23), structureType: "tower" },
+      ...Array.from({ length: 10 }, (_, i) => ({ pos: makePos(25, 25), structureType: "extension", id: `e${i}` }))
+    ];
+    room.find = (type: number, filterOpts?: { filter: (s: any) => boolean }) => {
+      if (type === (global as any).FIND_SOURCES) {
+        return [];
+      }
+      if (type === (global as any).FIND_MY_STRUCTURES) {
+        return filterOpts?.filter ? builtStructs.filter(filterOpts.filter) : builtStructs;
+      }
+      if (type === (global as any).FIND_STRUCTURES) {
+        return filterOpts?.filter ? builtStructs.filter(filterOpts.filter) : builtStructs;
+      }
+      return origFind(type, filterOpts);
+    };
+
+    new RoomPlanner(room).run();
+
+    const roads = createdSites.filter(s => s.type === "road");
+    assert.isAbove(roads.length, 0, "expected checkerboard base roads to be placed");
+    for (const r of roads) {
+      assert.equal(
+        Math.abs(r.x - 25 + (r.y - 25)) % 2,
+        1,
+        `road at (${r.x},${r.y}) must be on an odd-parity alley tile`
+      );
+    }
+  });
 });

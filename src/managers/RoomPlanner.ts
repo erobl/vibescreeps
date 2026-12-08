@@ -91,10 +91,15 @@ export class RoomPlanner {
 
     // 7. Roads from spawn to sources and controller (RCL 2+)
     if (rcl >= 2 && activeSites < MAX_CONCURRENT_SITES) {
-      this.planCoreRoads(spawn, controller, activeSites);
+      activeSites = this.planCoreRoads(spawn, controller, activeSites);
     }
 
-    // 8. Refresh cached next-RCL building preview in RoomMemory
+    // 8. Checkerboard lattice roads around built base structures once all buildings & core roads are done (RCL 3+)
+    if (rcl >= 3 && activeSites === 0) {
+      this.planBaseRoads(spawn, activeSites);
+    }
+
+    // 9. Refresh cached next-RCL building preview in RoomMemory
     this.updateBuildPreview(spawn, controller, rcl);
   }
 
@@ -603,6 +608,75 @@ export class RoomPlanner {
         }
 
         if (this.room.createConstructionSite(step.x, step.y, STRUCTURE_ROAD) === OK) {
+          sites += 1;
+        }
+      }
+    }
+
+    return sites;
+  }
+
+  /**
+   * Builds the checkerboard road lattice on odd-parity cardinal neighbors around every built
+   * Spawn, Extension, Tower, Storage, and Link without ever blocking even-parity building slots.
+   */
+  private planBaseRoads(spawn: StructureSpawn, activeSites: number): number {
+    let sites = activeSites;
+    const terrain = this.room.getTerrain();
+    const plannedWallKeys = new Set<number>(
+      (this.room.memory.wallPlan?.tiles ?? []).map(t => t.y * 50 + t.x)
+    );
+    const coreStructs = this.room.find(FIND_MY_STRUCTURES, {
+      filter: s =>
+        s.structureType === STRUCTURE_SPAWN ||
+        s.structureType === STRUCTURE_EXTENSION ||
+        s.structureType === STRUCTURE_TOWER ||
+        s.structureType === STRUCTURE_STORAGE ||
+        s.structureType === STRUCTURE_LINK
+    });
+
+    const cardinalDirs: [number, number][] = [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1]
+    ];
+    const checked = new Set<number>();
+
+    for (const s of coreStructs) {
+      if (sites >= MAX_CONCURRENT_SITES) {
+        break;
+      }
+      for (const [dx, dy] of cardinalDirs) {
+        if (sites >= MAX_CONCURRENT_SITES) {
+          break;
+        }
+        const nx = s.pos.x + dx;
+        const ny = s.pos.y + dy;
+        if (nx <= 2 || nx >= 47 || ny <= 2 || ny >= 47) {
+          continue;
+        }
+        const key = ny * 50 + nx;
+        if (checked.has(key) || plannedWallKeys.has(key)) {
+          continue;
+        }
+        checked.add(key);
+
+        // Keep even-parity tiles free for checkerboard buildings; roads only go on odd-parity alleys
+        if (Math.abs(nx - spawn.pos.x + (ny - spawn.pos.y)) % 2 !== 1) {
+          continue;
+        }
+        if (terrain.get(nx, ny) === TERRAIN_MASK_WALL) {
+          continue;
+        }
+
+        const existing = this.room.lookForAt(LOOK_STRUCTURES, nx, ny);
+        const existingSite = this.room.lookForAt(LOOK_CONSTRUCTION_SITES, nx, ny);
+        if (existing.length > 0 || existingSite.length > 0) {
+          continue;
+        }
+
+        if (this.room.createConstructionSite(nx, ny, STRUCTURE_ROAD) === OK) {
           sites += 1;
         }
       }
