@@ -37,6 +37,7 @@ declare global {
     reservationTicks: number;
     lastScouted: number;
     enabled: boolean;
+    sourceIds?: Id<Source>[];
   }
 
   interface RoomMemory {
@@ -64,6 +65,7 @@ declare global {
       replanWalls: (roomName: string) => string;
       previewBuildings: (roomName: string, enable?: boolean) => string;
       raid: (roomName?: string) => string;
+      assignRemoteSources: (homeRoom: string, remoteRoom: string, sourceIds: Id<Source>[]) => string;
     }
   }
 }
@@ -113,6 +115,31 @@ global.raid = (roomName?: string): string => {
   }
   Memory.raidRoom = roomName;
   return `Raid target set to ${roomName}. Closest RCL 3+ colony will dispatch a raider.`;
+};
+
+global.assignRemoteSources = (homeRoom: string, remoteRoom: string, sourceIds: Id<Source>[]): string => {
+  const room = Game.rooms[homeRoom];
+  if (!room) {
+    return `Home room ${homeRoom} not visible.`;
+  }
+  if (!room.memory.remoteRooms) {
+    room.memory.remoteRooms = {};
+  }
+  const existing = room.memory.remoteRooms[remoteRoom];
+  room.memory.remoteRooms[remoteRoom] = existing
+    ? { ...existing, enabled: sourceIds.length > 0, sourceIds }
+    : {
+        enabled: sourceIds.length > 0,
+        hasController: true,
+        hasHostiles: false,
+        hasKeepers: false,
+        lastScouted: Game.time,
+        ownedByOther: false,
+        reservationTicks: 0,
+        sourceIds,
+        sources: sourceIds.length
+      };
+  return `${homeRoom} assigned ${sourceIds.length} source(s) in ${remoteRoom}.`;
 };
 
 // When compiling TS to JS and bundling with rollup, the line numbers and file names in error messages change

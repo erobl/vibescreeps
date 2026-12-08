@@ -446,16 +446,20 @@ export class SpawnManager {
         continue;
       }
 
-      if (this.countRemoteCreeps("remoteHarvester", remoteName, true) < intel.sources) {
+      const desiredSources = intel.sourceIds ? intel.sourceIds.length : intel.sources;
+      if (this.countRemoteCreeps("remoteHarvester", remoteName, true) < desiredSources) {
         return { role: "remoteHarvester", targetRoom: remoteName };
       }
 
-      const desiredHaulers = Math.max(2, intel.sources * 2);
+      const desiredHaulers = Math.max(2, desiredSources * 2);
       if (this.countRemoteCreeps("remoteHauler", remoteName, true) < desiredHaulers) {
         return { role: "remoteHauler", targetRoom: remoteName };
       }
 
-      if (intel.reservationTicks < 2000 && this.countRemoteCreeps("reserver", remoteName) === 0) {
+      const anyReserverExists = Object.values(Game.creeps).some(
+        c => c.memory.role === "reserver" && c.memory.targetRoom === remoteName
+      );
+      if (intel.reservationTicks < 2000 && !anyReserverExists) {
         return { role: "reserver", targetRoom: remoteName };
       }
     }
@@ -469,6 +473,7 @@ export class SpawnManager {
       return true;
     }
 
+    const mySourceIds = this.room.memory.remoteRooms?.[remoteName]?.sourceIds;
     const myRcl = this.room.controller ? this.room.controller.level : 0;
     for (const otherName in Game.rooms) {
       if (otherName === this.room.name) {
@@ -481,6 +486,14 @@ export class SpawnManager {
       const otherIntel = other.memory.remoteRooms?.[remoteName];
       if (!otherIntel || !otherIntel.enabled) {
         continue;
+      }
+
+      // Allow two colonies to share a remote room cleanly when they have disjoint assigned sourceIds
+      if (mySourceIds && otherIntel.sourceIds) {
+        const overlaps = mySourceIds.some(id => otherIntel.sourceIds?.includes(id));
+        if (!overlaps) {
+          continue;
+        }
       }
 
       // If the other colony already has active remote workers in this room, yield it cleanly

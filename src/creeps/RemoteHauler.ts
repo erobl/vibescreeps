@@ -39,9 +39,22 @@ export class RemoteHauler extends CreepJob {
       }
 
       const cache = RoomCache.get(this.creep.room);
+      const allowedIds = intel?.sourceIds;
+      const allowedSources =
+        allowedIds && allowedIds.length > 0
+          ? cache.sources.filter(s => allowedIds.includes(s.id))
+          : cache.sources;
+      const allowedContainers =
+        allowedIds && allowedIds.length > 0
+          ? cache.containers.filter(c => allowedSources.some(s => s.pos.inRangeTo(c.pos, 2)))
+          : cache.containers;
+      const allowedDropped =
+        allowedIds && allowedIds.length > 0
+          ? cache.droppedEnergy.filter(r => allowedSources.some(s => s.pos.inRangeTo(r.pos, 3)))
+          : cache.droppedEnergy;
 
       // 1. Pick up significant dropped piles (prefer largest pile, stay inside remote room)
-      const worthDropped = cache.droppedEnergy.filter(
+      const worthDropped = allowedDropped.filter(
         r => r.amount >= 150 || this.creep.pos.inRangeTo(r.pos, 3)
       );
       if (worthDropped.length > 0) {
@@ -53,7 +66,7 @@ export class RemoteHauler extends CreepJob {
       }
 
       // 2. Spread across remote containers (prefer fullest unclaimed container so haulers don't dogpile one source)
-      const container = this.pickRemoteContainer(cache.containers);
+      const container = this.pickRemoteContainer(allowedContainers);
       if (container) {
         if (this.creep.withdraw(container, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {
           this.moveToTarget(container, "#ffaa00", 1, 1);
@@ -68,8 +81,8 @@ export class RemoteHauler extends CreepJob {
         return;
       }
 
-      // 3. No energy ready yet: spread evenly across remote sources (not all on sources[0]) and stay off room edge
-      const waitTarget = this.pickStagingSource(cache.sources, targetRoom);
+      // 3. No energy ready yet: spread evenly across assigned remote sources and stay off room edge
+      const waitTarget = this.pickStagingSource(allowedSources, targetRoom);
       if (!this.creep.pos.inRangeTo(waitTarget, 3) || this.isOnRoomEdge()) {
         this.moveToTarget(waitTarget, "#ffaa00", 3, 1);
       }

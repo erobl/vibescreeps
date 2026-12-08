@@ -79,14 +79,21 @@ export class RemoteHarvester extends CreepJob {
   }
 
   private getTargetSource(): Source | null {
+    const homeRoom = Game.rooms[this.creep.memory.room];
+    const allowedIds = homeRoom?.memory.remoteRooms?.[this.creep.room.name]?.sourceIds;
+
     if (this.creep.memory.sourceId) {
       const s = Game.getObjectById(this.creep.memory.sourceId);
-      if (s) {
+      if (s && (!allowedIds || allowedIds.includes(s.id))) {
         return s;
       }
+      delete this.creep.memory.sourceId;
     }
 
-    const sources = this.creep.room.find(FIND_SOURCES);
+    let sources = this.creep.room.find(FIND_SOURCES);
+    if (allowedIds && allowedIds.length > 0) {
+      sources = sources.filter(s => allowedIds.includes(s.id));
+    }
     if (sources.length === 0) {
       return null;
     }

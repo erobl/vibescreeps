@@ -59,6 +59,7 @@ export class Scout extends CreepJob {
         ? controller.reservation.ticksToEnd
         : 0;
 
+    const existing = homeRoom.memory.remoteRooms[targetRoom.name];
     const enabled = hasController && sources > 0 && !keepers && !ownedByOther;
 
     homeRoom.memory.remoteRooms[targetRoom.name] = {
@@ -69,6 +70,7 @@ export class Scout extends CreepJob {
       lastScouted: Game.time,
       ownedByOther,
       reservationTicks,
+      sourceIds: existing?.sourceIds,
       sources
     };
   }
