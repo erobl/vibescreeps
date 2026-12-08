@@ -61,6 +61,13 @@ export class RemoteHauler extends CreepJob {
         return;
       }
 
+      // If we're already >= 65% full and no container nearby is ready, head home instead of crossing a maze for scraps
+      if (this.creep.store[RESOURCE_ENERGY] >= this.creep.store.getCapacity() * 0.65) {
+        this.creep.memory.working = true;
+        delete this.creep.memory.targetContainerId;
+        return;
+      }
+
       // 3. No energy ready yet: spread evenly across remote sources (not all on sources[0]) and stay off room edge
       const waitTarget = this.pickStagingSource(cache.sources, targetRoom);
       if (!this.creep.pos.inRangeTo(waitTarget, 3) || this.isOnRoomEdge()) {
@@ -94,13 +101,20 @@ export class RemoteHauler extends CreepJob {
   private pickRemoteContainer(containers: StructureContainer[]): StructureContainer | null {
     if (this.creep.memory.targetContainerId) {
       const existing = Game.getObjectById(this.creep.memory.targetContainerId);
-      if (existing && existing.room.name === this.creep.room.name && existing.store[RESOURCE_ENERGY] >= 50) {
+      if (
+        existing &&
+        existing.room.name === this.creep.room.name &&
+        (existing.store[RESOURCE_ENERGY] >= 150 ||
+          (existing.store[RESOURCE_ENERGY] >= 50 && this.creep.pos.inRangeTo(existing.pos, 4)))
+      ) {
         return existing;
       }
       delete this.creep.memory.targetContainerId;
     }
 
-    const ready = containers.filter(c => c.store[RESOURCE_ENERGY] >= 50);
+    const ready = containers.filter(
+      c => c.store[RESOURCE_ENERGY] >= 150 || (c.store[RESOURCE_ENERGY] >= 50 && this.creep.pos.inRangeTo(c.pos, 4))
+    );
     if (ready.length === 0) {
       return null;
     }

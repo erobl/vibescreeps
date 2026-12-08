@@ -55,7 +55,7 @@ export abstract class CreepJob {
     const shouldRepath = stuckTicks >= 2 && stuckTicks % 2 === 0;
     const opts: MoveToOpts = {
       ignoreCreeps: !shouldRepath,
-      maxOps: isCrossRoom ? 6000 : 2000,
+      maxOps: isCrossRoom ? 8000 : 4000,
       range,
       reusePath: shouldRepath ? 5 : 20
     };
