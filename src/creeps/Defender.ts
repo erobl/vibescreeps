@@ -10,13 +10,17 @@ export class Defender extends CreepJob {
       return;
     }
 
-    // In raid mode, prioritize stomping enemy spawn construction sites (instant wipe!) and killing hostiles
+    // Only interrupt combat to stomp an enemy spawn site if it has meaningful progress (>= 3000)
     if (isRaid) {
-      const enemySpawnSite = this.creep.room.find(FIND_HOSTILE_CONSTRUCTION_SITES, {
-        filter: s => s.structureType === STRUCTURE_SPAWN
+      const urgentSpawnSite = this.creep.room.find(FIND_HOSTILE_CONSTRUCTION_SITES, {
+        filter: s => s.structureType === STRUCTURE_SPAWN && s.progress >= 3000
       })[0];
-      if (enemySpawnSite) {
-        this.moveToTarget(enemySpawnSite.pos, "#ff0000", 0, 1);
+      if (urgentSpawnSite) {
+        const adjHostile = this.creep.pos.findInRange(FIND_HOSTILE_CREEPS, 1)[0];
+        if (adjHostile) {
+          this.creep.attack(adjHostile);
+        }
+        this.moveToTarget(urgentSpawnSite.pos, "#ff0000", 0, 1);
         return;
       }
     }
