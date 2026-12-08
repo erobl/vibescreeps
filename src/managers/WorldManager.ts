@@ -40,6 +40,10 @@ export class WorldManager {
       rooms: tRooms - tMem
     });
 
+    if (Game.time % 500 === 0) {
+      this.rebalanceSharedRemoteSources();
+    }
+
     if (Game.cpu && typeof Game.cpu.generatePixel === "function" && Game.cpu.bucket === 10000) {
       Game.cpu.generatePixel();
     }
@@ -126,5 +130,92 @@ export class WorldManager {
       };
     }
     Memory.stats.time = Game.time;
+  }
+
+  /**
+   * For any visible unowned remote room adjacent to 2+ owned colonies with Storage,
+   * automatically assigns each source to whichever colony has the shortest actual path.
+   */
+  private rebalanceSharedRemoteSources(): void {
+    if (typeof PathFinder === "undefined" || !Game.map || typeof Game.map.describeExits !== "function") {
+      return;
+    }
+
+    const eligibleColonies = Object.values(Game.rooms).filter(
+      r => r.controller && r.controller.my && r.controller.level >= 4 && r.storage !== undefined
+    );
+    if (eligibleColonies.length < 2) {
+      return;
+    }
+
+    // Map each adjacent remote room -> list of eligible colonies that border it
+    const remoteToColonies = new Map<string, Room[]>();
+    for (const colony of eligibleColonies) {
+      const exits = Game.map.describeExits(colony.name);
+      if (!exits) {
+        continue;
+      }
+      for (const adj of Object.values(exits)) {
+        if (!adj) {
+          continue;
+        }
+        const adjRoom = Game.rooms[adj];
+        if (!adjRoom || (adjRoom.controller && adjRoom.controller.my)) {
+          continue;
+        }
+        const list = remoteToColonies.get(adj) ?? [];
+        list.push(colony);
+        remoteToColonies.set(adj, list);
+      }
+    }
+
+    for (const [remoteName, colonies] of remoteToColonies.entries()) {
+      if (colonies.length < 2) {
+        continue;
+      }
+      const remoteRoom = Game.rooms[remoteName];
+      if (!remoteRoom) {
+        continue;
+      }
+      const sources = remoteRoom.find(FIND_SOURCES);
+      if (sources.length === 0) {
+        continue;
+      }
+
+      const assigned = new Map<string, Id<Source>[]>();
+      for (const col of colonies) {
+        assigned.set(col.name, []);
+      }
+
+      for (const source of sources) {
+        let bestColony: Room | null = null;
+        let bestCost = Number.MAX_SAFE_INTEGER;
+        for (const col of colonies) {
+          if (!col.storage) {
+            continue;
+          }
+          const search = PathFinder.search(col.storage.pos, { pos: source.pos, range: 1 }, { maxOps: 6000 });
+          if (!search.incomplete && search.cost < bestCost) {
+            bestCost = search.cost;
+            bestColony = col;
+          }
+        }
+        if (bestColony) {
+          assigned.get(bestColony.name)?.push(source.id);
+        }
+      }
+
+      for (const col of colonies) {
+        if (!col.memory.remoteRooms) {
+          col.memory.remoteRooms = {};
+        }
+        const existing = col.memory.remoteRooms[remoteName];
+        const myIds = assigned.get(col.name) ?? [];
+        if (existing) {
+          existing.sourceIds = myIds;
+          existing.enabled = myIds.length > 0 && existing.hasController && !existing.hasKeepers && !existing.ownedByOther;
+        }
+      }
+    }
   }
 }
