@@ -49,11 +49,13 @@ export abstract class CreepJob {
       this.creep.memory.lastPos = posKey;
     }
 
+    const targetPos = target instanceof RoomPosition ? target : target.pos;
+    const isCrossRoom = targetPos.roomName !== this.creep.room.name;
     const stuckTicks = this.creep.memory.stuckTicks ?? 0;
     const shouldRepath = stuckTicks >= 2 && stuckTicks % 2 === 0;
     const opts: MoveToOpts = {
       ignoreCreeps: !shouldRepath,
-      maxOps: 1500,
+      maxOps: isCrossRoom ? 6000 : 2000,
       range,
       reusePath: shouldRepath ? 5 : 20
     };
