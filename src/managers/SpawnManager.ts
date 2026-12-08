@@ -23,7 +23,7 @@ interface RemoteSpawnOrder {
   targetRoom?: string;
 }
 
-const MAX_REMOTE_ROOMS = 2;
+const MAX_REMOTE_ROOMS = 1;
 const SCOUT_STALE_TICKS = 5000;
 
 export class SpawnManager {
@@ -341,9 +341,9 @@ export class SpawnManager {
       }
     }
 
-    // 2. Pick up to MAX_REMOTE_ROOMS enabled adjacent rooms, sorted by source count descending
+    // 2. Pick up to MAX_REMOTE_ROOMS enabled adjacent rooms not already claimed by another owned colony
     const enabledRooms = Object.entries(intelMap)
-      .filter(([, intel]) => intel.enabled)
+      .filter(([remoteName, intel]) => intel.enabled && !this.isRemoteClaimedByOtherRoom(remoteName))
       .sort((a, b) => b[1].sources - a[1].sources)
       .slice(0, MAX_REMOTE_ROOMS);
 
@@ -371,6 +371,46 @@ export class SpawnManager {
     }
 
     return null;
+  }
+
+  private isRemoteClaimedByOtherRoom(remoteName: string): boolean {
+    const targetRoom = Game.rooms[remoteName];
+    if (targetRoom && targetRoom.controller && targetRoom.controller.my) {
+      return true;
+    }
+
+    const myRcl = this.room.controller ? this.room.controller.level : 0;
+    for (const otherName in Game.rooms) {
+      if (otherName === this.room.name) {
+        continue;
+      }
+      const other = Game.rooms[otherName];
+      if (!other.controller || !other.controller.my || !other.storage) {
+        continue;
+      }
+      const otherIntel = other.memory.remoteRooms?.[remoteName];
+      if (!otherIntel || !otherIntel.enabled) {
+        continue;
+      }
+
+      // If the other colony already has active remote workers in this room, yield it cleanly
+      const otherHasActiveRemote = Object.values(Game.creeps).some(
+        c =>
+          c.memory.room === otherName &&
+          c.memory.targetRoom === remoteName &&
+          (c.memory.role === "remoteHarvester" || c.memory.role === "remoteHauler")
+      );
+      if (otherHasActiveRemote) {
+        return true;
+      }
+
+      const otherRcl = other.controller.level;
+      if (otherRcl > myRcl || (otherRcl === myRcl && otherName < this.room.name)) {
+        return true;
+      }
+    }
+
+    return false;
   }
 
   private countRemoteCreeps(role: CreepRole, targetRoom?: string, excludeDying = false): number {
