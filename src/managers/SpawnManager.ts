@@ -310,7 +310,23 @@ export class SpawnManager {
 
     for (let i = 0; i < queue.length; i++) {
       const targetName = queue[i];
-      if (!targetName || Game.map.getRoomLinearDistance(this.room.name, targetName) > 6) {
+      const myDist = targetName ? Game.map.getRoomLinearDistance(this.room.name, targetName) : 99;
+      if (!targetName || myDist > 6) {
+        continue;
+      }
+
+      // Let the closest eligible owned colony (RCL 4+, Storage, DEFCON 0) handle this expansion
+      const closerEligibleExists = Object.values(Game.rooms).some(
+        r =>
+          r.name !== this.room.name &&
+          r.controller &&
+          r.controller.my &&
+          r.controller.level >= 4 &&
+          r.storage !== undefined &&
+          (r.memory.defcon ?? 0) === 0 &&
+          Game.map.getRoomLinearDistance(r.name, targetName) < myDist
+      );
+      if (closerEligibleExists) {
         continue;
       }
 
