@@ -84,14 +84,15 @@ export class Builder extends CreepJob {
     switch (site.structureType) {
       case STRUCTURE_SPAWN:
         return 1;
+      case STRUCTURE_LINK:
+        return 2;
       case STRUCTURE_CONTAINER: {
         const isSourceContainer = sources.some(src => src.pos.inRangeTo(site.pos, 1));
         return rushSourceContainers && isSourceContainer ? 2 : 4;
       }
       case STRUCTURE_EXTENSION:
-        return rushSourceContainers ? 3 : 2;
+        return rushSourceContainers ? 4 : 3;
       case STRUCTURE_TOWER:
-      case STRUCTURE_LINK:
         return 4;
       case STRUCTURE_STORAGE:
         return 5;
