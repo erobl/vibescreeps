@@ -579,8 +579,23 @@ export class RoomPlanner {
     return bestPos;
   }
 
+  private getReservedPlannedKeys(): Set<number> {
+    const keys = new Set<number>();
+    const items = this.room.memory.buildPreview?.items;
+    if (items) {
+      for (const item of items) {
+        keys.add(item.y * 50 + item.x);
+      }
+    }
+    return keys;
+  }
+
   private planCoreRoads(spawn: StructureSpawn, controller: StructureController, activeSites: number): number {
     let sites = activeSites;
+    const reservedPlannedKeys = this.getReservedPlannedKeys();
+    const solidWallKeys = new Set<number>(
+      (this.room.memory.wallPlan?.tiles ?? []).filter(t => t.type === "wall").map(t => t.y * 50 + t.x)
+    );
     const targets: RoomPosition[] = this.room.find(FIND_SOURCES).map(s => s.pos);
     targets.push(controller.pos);
 
@@ -598,6 +613,10 @@ export class RoomPlanner {
           continue;
         }
         if (step.x <= 1 || step.x >= 48 || step.y <= 1 || step.y >= 48) {
+          continue;
+        }
+        const key = step.y * 50 + step.x;
+        if (reservedPlannedKeys.has(key) || solidWallKeys.has(key)) {
           continue;
         }
 
@@ -618,11 +637,12 @@ export class RoomPlanner {
 
   /**
    * Builds the checkerboard road lattice on odd-parity cardinal neighbors around every built
-   * Spawn, Extension, Tower, Storage, and Link without ever blocking even-parity building slots.
+   * Spawn, Extension, Tower, Storage, and Link without ever blocking even-parity or planned slots.
    */
   private planBaseRoads(spawn: StructureSpawn, activeSites: number): number {
     let sites = activeSites;
     const terrain = this.room.getTerrain();
+    const reservedPlannedKeys = this.getReservedPlannedKeys();
     const plannedWallKeys = new Set<number>(
       (this.room.memory.wallPlan?.tiles ?? []).map(t => t.y * 50 + t.x)
     );
@@ -657,7 +677,7 @@ export class RoomPlanner {
           continue;
         }
         const key = ny * 50 + nx;
-        if (checked.has(key) || plannedWallKeys.has(key)) {
+        if (checked.has(key) || plannedWallKeys.has(key) || reservedPlannedKeys.has(key)) {
           continue;
         }
         checked.add(key);

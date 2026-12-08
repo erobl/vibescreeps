@@ -229,11 +229,18 @@ describe("RoomPlanner", () => {
       return origFind(type, filterOpts);
     };
 
+    // Reserve (26,25) as a planned Link coordinate — planBaseRoads must NOT build a road over it
+    room.memory.buildPreview = {
+      items: [{ type: "link", x: 26, y: 25 }],
+      targetRcl: 5
+    };
+
     new RoomPlanner(room).run();
 
     const roads = createdSites.filter(s => s.type === "road");
     assert.isAbove(roads.length, 0, "expected checkerboard base roads to be placed");
     for (const r of roads) {
+      assert.isFalse(r.x === 26 && r.y === 25, "road must never be built on a planned buildPreview coordinate");
       assert.equal(
         Math.abs(r.x - 25 + (r.y - 25)) % 2,
         1,
