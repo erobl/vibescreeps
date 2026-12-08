@@ -14,7 +14,12 @@ export class RemoteHarvester extends CreepJob {
       if (intel && intel.hasHostiles) {
         return;
       }
-      this.moveToTarget(new RoomPosition(25, 25, targetRoom), "#ffaa00", 20);
+      const visibleRoom = Game.rooms[targetRoom];
+      const dest =
+        visibleRoom && visibleRoom.find(FIND_SOURCES).length > 0
+          ? visibleRoom.find(FIND_SOURCES)[0].pos
+          : new RoomPosition(25, 25, targetRoom);
+      this.moveToTarget(dest, "#ffaa00", visibleRoom ? 1 : 20);
       return;
     }
 
@@ -41,7 +46,7 @@ export class RemoteHarvester extends CreepJob {
     if (containers.length > 0) {
       const container = containers[0];
       if (!this.creep.pos.isEqualTo(container.pos)) {
-        this.moveToTarget(container.pos, "#ffaa00", 0);
+        this.moveToTarget(container.pos, "#ffaa00", 0, 1);
         return;
       }
       // Self-repair container if damaged and we have energy
@@ -55,7 +60,7 @@ export class RemoteHarvester extends CreepJob {
 
     // No container yet: move to source, place a container site at our feet, and build it while mining
     if (!this.creep.pos.inRangeTo(source.pos, 1)) {
-      this.moveToTarget(source.pos, "#ffaa00", 1);
+      this.moveToTarget(source.pos, "#ffaa00", 1, 1);
       return;
     }
 

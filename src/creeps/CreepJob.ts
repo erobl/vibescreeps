@@ -30,7 +30,12 @@ export abstract class CreepJob {
    * Moves toward a target with lightweight stuck detection:
    * reuses cached paths for 10 ticks normally, and immediately re-paths around creeps if stuck for 2+ ticks.
    */
-  protected moveToTarget(target: RoomPosition | { pos: RoomPosition }, _color = "#ffffff", range = 1): void {
+  protected moveToTarget(
+    target: RoomPosition | { pos: RoomPosition },
+    _color = "#ffffff",
+    range = 1,
+    maxRooms?: number
+  ): void {
     void _color;
     if (this.creep.fatigue > 0) {
       return;
@@ -46,12 +51,16 @@ export abstract class CreepJob {
 
     const stuckTicks = this.creep.memory.stuckTicks ?? 0;
     const shouldRepath = stuckTicks >= 2 && stuckTicks % 2 === 0;
-    this.creep.moveTo(target, {
+    const opts: MoveToOpts = {
       ignoreCreeps: !shouldRepath,
       maxOps: 1500,
       range,
       reusePath: shouldRepath ? 5 : 20
-    });
+    };
+    if (maxRooms !== undefined) {
+      opts.maxRooms = maxRooms;
+    }
+    this.creep.moveTo(target, opts);
   }
 
   /**
