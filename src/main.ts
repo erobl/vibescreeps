@@ -10,6 +10,7 @@ declare global {
     log: Record<string, unknown>;
     defcon: number;
     roomqueue: string[];
+    raidRoom?: string;
     stats: Record<string, any>;
   }
 
@@ -62,6 +63,7 @@ declare global {
       buildWalls: (roomName: string, enable?: boolean) => string;
       replanWalls: (roomName: string) => string;
       previewBuildings: (roomName: string, enable?: boolean) => string;
+      raid: (roomName?: string) => string;
     }
   }
 }
@@ -102,6 +104,15 @@ global.previewBuildings = (roomName: string, enable = true): string => {
   }
   room.memory.showBuildPreview = enable;
   return `${roomName} building preview ${enable ? "ENABLED" : "DISABLED"}.`;
+};
+
+global.raid = (roomName?: string): string => {
+  if (!roomName) {
+    delete Memory.raidRoom;
+    return "Cleared active raid target.";
+  }
+  Memory.raidRoom = roomName;
+  return `Raid target set to ${roomName}. Closest RCL 3+ colony will dispatch a raider.`;
 };
 
 // When compiling TS to JS and bundling with rollup, the line numbers and file names in error messages change

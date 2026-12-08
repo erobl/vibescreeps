@@ -108,8 +108,8 @@ export class SpawnManager {
         continue;
       }
 
-      // Home economy is fully staffed: handle expansion claims first, then remote mining
-      const remoteOrder = this.pickNextExpansionOrder() ?? this.pickNextRemoteOrder();
+      // Home economy is fully staffed: handle active raid, then expansion claims, then remote mining
+      const remoteOrder = this.pickNextRaidOrder() ?? this.pickNextExpansionOrder() ?? this.pickNextRemoteOrder();
       if (!remoteOrder) {
         break;
       }
@@ -292,6 +292,46 @@ export class SpawnManager {
         return role;
       }
     }
+    return null;
+  }
+
+  private pickNextRaidOrder(): RemoteSpawnOrder | null {
+    const raidRoom = Memory.raidRoom;
+    const rcl = this.room.controller ? this.room.controller.level : 0;
+    if (!raidRoom || rcl < 3 || this.room.memory.defcon > 0) {
+      return null;
+    }
+
+    const myDist = Game.map.getRoomLinearDistance(this.room.name, raidRoom);
+    if (myDist > 4) {
+      return null;
+    }
+
+    const closerEligible = Object.values(Game.rooms).some(
+      r =>
+        r.name !== this.room.name &&
+        r.controller &&
+        r.controller.my &&
+        r.controller.level >= 3 &&
+        (r.memory.defcon ?? 0) === 0 &&
+        Game.map.getRoomLinearDistance(r.name, raidRoom) < myDist
+    );
+    if (closerEligible) {
+      return null;
+    }
+
+    // Check empire-wide if an active raider is already assigned to this room
+    const activeRaiders = Object.values(Game.creeps).filter(
+      c =>
+        c.memory.role === "defender" &&
+        c.memory.targetRoom === raidRoom &&
+        (c.spawning || c.ticksToLive === undefined || c.ticksToLive >= 100)
+    ).length;
+
+    if (activeRaiders < 1) {
+      return { role: "defender", targetRoom: raidRoom };
+    }
+
     return null;
   }
 

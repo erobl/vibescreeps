@@ -3,15 +3,54 @@ import { CreepJob } from "creeps/CreepJob";
 export class Defender extends CreepJob {
   public run(): void {
     const targetRoom = this.creep.memory.targetRoom;
+    const isRaid = Boolean(targetRoom && Memory.raidRoom === targetRoom);
+
     if (targetRoom && this.creep.room.name !== targetRoom) {
       this.moveToTarget(new RoomPosition(25, 25, targetRoom), "#ff0000", 20);
       return;
     }
 
-    const target = this.findPriorityHostile();
+    // In raid mode, prioritize stomping enemy spawn construction sites (instant wipe!) and killing hostiles
+    if (isRaid) {
+      const enemySpawnSite = this.creep.room.find(FIND_HOSTILE_CONSTRUCTION_SITES, {
+        filter: s => s.structureType === STRUCTURE_SPAWN
+      })[0];
+      if (enemySpawnSite) {
+        this.moveToTarget(enemySpawnSite.pos, "#ff0000", 0, 1);
+        return;
+      }
+    }
 
+    const target = this.findPriorityHostile();
     if (target) {
       this.engageTarget(target);
+      return;
+    }
+
+    if (isRaid) {
+      // Stomp any remaining hostile construction sites
+      const anySite = this.creep.room.find(FIND_HOSTILE_CONSTRUCTION_SITES)[0];
+      if (anySite) {
+        this.moveToTarget(anySite.pos, "#ff0000", 0, 1);
+        return;
+      }
+
+      // Destroy hostile spawns, towers, or other structures
+      const hostileStruct = this.creep.pos.findClosestByRange(FIND_HOSTILE_STRUCTURES, {
+        filter: s => s.structureType !== STRUCTURE_CONTROLLER
+      });
+      if (hostileStruct) {
+        if (this.creep.attack(hostileStruct) === ERR_NOT_IN_RANGE) {
+          this.moveToTarget(hostileStruct, "#ff0000", 1, 1);
+        }
+        return;
+      }
+
+      // Camp the raided room near its center so we immediately stomp any new spawn site or pioneers
+      const campPos = new RoomPosition(25, 25, targetRoom as string);
+      if (!this.creep.pos.inRangeTo(campPos, 6)) {
+        this.moveToTarget(campPos, "#ff3333", 5, 1);
+      }
       return;
     }
 
