@@ -431,10 +431,12 @@ export class SpawnManager {
       }
     }
 
-    // 2. Pick up to MAX_REMOTE_ROOMS enabled adjacent rooms not already claimed by another owned colony
+    // 2. Pick up to MAX_REMOTE_ROOMS enabled adjacent rooms, preferring highest effective (assigned) source count
+    const effectiveSources = (intel: RemoteRoomIntel): number =>
+      intel.sourceIds ? intel.sourceIds.length : intel.sources;
     const enabledRooms = Object.entries(intelMap)
-      .filter(([remoteName, intel]) => intel.enabled && !this.isRemoteClaimedByOtherRoom(remoteName))
-      .sort((a, b) => b[1].sources - a[1].sources)
+      .filter(([remoteName, intel]) => intel.enabled && effectiveSources(intel) > 0 && !this.isRemoteClaimedByOtherRoom(remoteName))
+      .sort((a, b) => effectiveSources(b[1]) - effectiveSources(a[1]))
       .slice(0, MAX_REMOTE_ROOMS);
 
     for (const [remoteName, intel] of enabledRooms) {
