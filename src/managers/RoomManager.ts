@@ -5,7 +5,8 @@ import { RoomPlanner } from "managers/RoomPlanner";
 import { TerminalManager } from "managers/TerminalManager";
 import { WallPlanner } from "managers/WallPlanner";
 
-const WALL_REPAIR_CAP = 50000;
+export const WALL_REPAIR_CAP = 50000;
+export const TOWER_WALL_EMERGENCY_CAP = 5000;
 
 export class RoomManager {
   private room: Room;
@@ -133,6 +134,9 @@ export class RoomManager {
     const hostiles = cache.hostiles;
     const injuredCreeps = cache.myCreeps.filter(c => c.hits < c.hitsMax);
 
+    const hasBuilders = cache.myCreeps.some(c => c.memory.role === "builder");
+    const wallCap = hasBuilders ? TOWER_WALL_EMERGENCY_CAP : WALL_REPAIR_CAP;
+
     for (const tower of towers) {
       if (hostiles.length > 0) {
         const closestHostile = tower.pos.findClosestByRange(hostiles);
@@ -151,15 +155,39 @@ export class RoomManager {
       }
 
       if (tower.store[RESOURCE_ENERGY] > tower.store.getCapacity(RESOURCE_ENERGY) * 0.5) {
-        const damaged = cache.structures.filter(s => {
-          if (s.structureType === STRUCTURE_WALL || s.structureType === STRUCTURE_RAMPART) {
-            return s.hits < Math.min(s.hitsMax, WALL_REPAIR_CAP);
-          }
-          return s.hits < s.hitsMax * 0.8;
-        });
-        const damagedStructure = tower.pos.findClosestByRange(damaged);
+        // Priority 1: save critically low walls/ramparts (< 5k HP) so fresh ramparts never decay
+        const criticalWalls = cache.structures.filter(
+          s =>
+            (s.structureType === STRUCTURE_WALL || s.structureType === STRUCTURE_RAMPART) &&
+            s.hits < Math.min(s.hitsMax, TOWER_WALL_EMERGENCY_CAP)
+        );
+        if (criticalWalls.length > 0) {
+          criticalWalls.sort((a, b) => a.hits - b.hits);
+          tower.repair(criticalWalls[0]);
+          continue;
+        }
+
+        // Priority 2: repair damaged non-wall structures (< 80% HP)
+        const damagedNonWalls = cache.structures.filter(
+          s => s.structureType !== STRUCTURE_WALL && s.structureType !== STRUCTURE_RAMPART && s.hits < s.hitsMax * 0.8
+        );
+        const damagedStructure = tower.pos.findClosestByRange(damagedNonWalls);
         if (damagedStructure) {
           tower.repair(damagedStructure);
+          continue;
+        }
+
+        // Priority 3: top up walls/ramparts up to WALL_REPAIR_CAP only when no builders are alive to do it cheaply
+        if (!hasBuilders) {
+          const lowWalls = cache.structures.filter(
+            s =>
+              (s.structureType === STRUCTURE_WALL || s.structureType === STRUCTURE_RAMPART) &&
+              s.hits < Math.min(s.hitsMax, wallCap)
+          );
+          if (lowWalls.length > 0) {
+            lowWalls.sort((a, b) => a.hits - b.hits);
+            tower.repair(lowWalls[0]);
+          }
         }
       }
     }

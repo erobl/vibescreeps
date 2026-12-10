@@ -1,5 +1,6 @@
 import { CreepJob } from "creeps/CreepJob";
 import { RoomCache } from "utils/RoomCache";
+import { WALL_REPAIR_CAP } from "managers/RoomManager";
 
 export class Builder extends CreepJob {
   public run(): void {
@@ -47,8 +48,51 @@ export class Builder extends CreepJob {
       }
     }
 
-    // Fallback 2: upgrade controller so builder is never idle
+    // Fallback 2: fortify walls & ramparts up to WALL_REPAIR_CAP (100 HP/energy vs 20-80 for towers)
+    const wallTarget = this.findWallToFortify(cache.structures);
+    if (wallTarget) {
+      if (this.creep.repair(wallTarget) === ERR_NOT_IN_RANGE) {
+        this.moveToTarget(wallTarget, "#00ccff", 3);
+      }
+      return;
+    }
+
+    // Fallback 3: upgrade controller so builder is never idle
     this.upgradeController();
+  }
+
+  private findWallToFortify(structures: Structure[]): Structure | null {
+    if (this.creep.memory.repairTargetId) {
+      const locked = Game.getObjectById(this.creep.memory.repairTargetId);
+      if (
+        locked &&
+        locked.room.name === this.creep.room.name &&
+        (locked.structureType === STRUCTURE_WALL || locked.structureType === STRUCTURE_RAMPART) &&
+        locked.hits < Math.min(locked.hitsMax, WALL_REPAIR_CAP)
+      ) {
+        return locked;
+      }
+      delete this.creep.memory.repairTargetId;
+    }
+
+    const lowWalls = structures.filter(
+      s =>
+        (s.structureType === STRUCTURE_WALL || s.structureType === STRUCTURE_RAMPART) &&
+        s.hits < Math.min(s.hitsMax, WALL_REPAIR_CAP)
+    );
+    if (lowWalls.length === 0) {
+      return null;
+    }
+
+    lowWalls.sort((a, b) => {
+      if (a.hits !== b.hits) {
+        return a.hits - b.hits;
+      }
+      return this.creep.pos.getRangeTo(a) - this.creep.pos.getRangeTo(b);
+    });
+
+    this.creep.memory.repairTargetId = lowWalls[0].id;
+    return lowWalls[0];
   }
 
   private findPrioritySite(

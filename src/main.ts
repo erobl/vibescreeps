@@ -26,6 +26,7 @@ declare global {
     targetRoom?: string;
     lastPos?: string;
     stuckTicks?: number;
+    repairTargetId?: Id<Structure>;
   }
 
   interface RemoteRoomIntel {
