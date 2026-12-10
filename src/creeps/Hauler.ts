@@ -4,9 +4,19 @@ import { RoomCache } from "utils/RoomCache";
 
 export class Hauler extends CreepJob {
   public run(): void {
+    // If carrying any non-energy mineral (for/from Labs), finish delivering it immediately
+    const carriedMineral = this.getCarriedMineral();
+    if (carriedMineral) {
+      this.deliverMineral(carriedMineral);
+      return;
+    }
+
     this.updateWorkingState();
 
     if (!this.creep.memory.working) {
+      if (this.creep.store.getUsedCapacity() === 0 && this.tryLabLogistics()) {
+        return;
+      }
       this.collectEnergy();
       return;
     }
@@ -236,5 +246,162 @@ export class Hauler extends CreepJob {
     const chosen = candidates[0];
     this.creep.memory.targetContainerId = chosen.id;
     return chosen;
+  }
+
+  private getCarriedMineral(): ResourceConstant | null {
+    for (const resourceType in this.creep.store) {
+      const res = resourceType as ResourceConstant;
+      if (res !== RESOURCE_ENERGY && (this.creep.store[res] ?? 0) > 0) {
+        return res;
+      }
+    }
+    return null;
+  }
+
+  private deliverMineral(mineral: ResourceConstant): void {
+    const plan = this.creep.room.memory.labPlan;
+    if (plan && plan.inputLab1Id && plan.inputLab2Id) {
+      if (mineral === plan.input1) {
+        const lab1 = Game.getObjectById(plan.inputLab1Id);
+        if (
+          lab1 &&
+          (!lab1.mineralType || lab1.mineralType === mineral) &&
+          (lab1.store[mineral] ?? 0) < 2000 &&
+          lab1.store.getFreeCapacity(mineral) > 0
+        ) {
+          if (this.creep.transfer(lab1, mineral) === ERR_NOT_IN_RANGE) {
+            this.moveToTarget(lab1, "#00e5ff");
+          }
+          return;
+        }
+      } else if (mineral === plan.input2) {
+        const lab2 = Game.getObjectById(plan.inputLab2Id);
+        if (
+          lab2 &&
+          (!lab2.mineralType || lab2.mineralType === mineral) &&
+          (lab2.store[mineral] ?? 0) < 2000 &&
+          lab2.store.getFreeCapacity(mineral) > 0
+        ) {
+          if (this.creep.transfer(lab2, mineral) === ERR_NOT_IN_RANGE) {
+            this.moveToTarget(lab2, "#00e5ff");
+          }
+          return;
+        }
+      }
+    }
+
+    const terminal = this.creep.room.terminal;
+    const storage = this.creep.room.storage;
+    const dest =
+      terminal && terminal.store.getFreeCapacity(mineral) > 0
+        ? terminal
+        : storage && storage.store.getFreeCapacity(mineral) > 0
+          ? storage
+          : null;
+    if (dest) {
+      if (this.creep.transfer(dest, mineral) === ERR_NOT_IN_RANGE) {
+        this.moveToTarget(dest, "#00e5ff");
+      }
+    }
+  }
+
+  private tryLabLogistics(): boolean {
+    const plan = this.creep.room.memory.labPlan;
+    if (!plan || !plan.inputLab1Id || !plan.inputLab2Id) {
+      return false;
+    }
+
+    // Never starve spawns/extensions or leave huge dropped energy piles unattended
+    if (this.creep.room.energyAvailable < this.creep.room.energyCapacityAvailable) {
+      return false;
+    }
+    const cache = RoomCache.get(this.creep.room);
+    if (cache.droppedEnergy.some(r => r.amount >= 500)) {
+      return false;
+    }
+
+    // Designate only the first hauler in the room for lab chores if multiple haulers exist
+    const haulers = cache.myCreeps.filter(c => c.memory.role === "hauler");
+    if (haulers.length > 1) {
+      haulers.sort((a, b) => a.name.localeCompare(b.name));
+      if (haulers[0].name !== this.creep.name) {
+        return false;
+      }
+    }
+
+    const labs = cache.myStructures.filter(
+      (s): s is StructureLab => s.structureType === STRUCTURE_LAB
+    );
+    const inputLab1 = labs.find(l => l.id === plan.inputLab1Id);
+    const inputLab2 = labs.find(l => l.id === plan.inputLab2Id);
+    if (!inputLab1 || !inputLab2) {
+      return false;
+    }
+
+    // 1. Clear mismatched minerals from input labs
+    if (inputLab1.mineralType && inputLab1.mineralType !== plan.input1 && (inputLab1.store[inputLab1.mineralType] ?? 0) > 0) {
+      if (this.creep.withdraw(inputLab1, inputLab1.mineralType) === ERR_NOT_IN_RANGE) {
+        this.moveToTarget(inputLab1, "#00e5ff");
+      }
+      return true;
+    }
+    if (inputLab2.mineralType && inputLab2.mineralType !== plan.input2 && (inputLab2.store[inputLab2.mineralType] ?? 0) > 0) {
+      if (this.creep.withdraw(inputLab2, inputLab2.mineralType) === ERR_NOT_IN_RANGE) {
+        this.moveToTarget(inputLab2, "#00e5ff");
+      }
+      return true;
+    }
+
+    // 2. Unload output labs holding >= 200 finished compounds (or any wrong mineral)
+    for (const lab of labs) {
+      if (lab.id === inputLab1.id || lab.id === inputLab2.id) {
+        continue;
+      }
+      if (!lab.mineralType) {
+        continue;
+      }
+      const amt = lab.store[lab.mineralType] ?? 0;
+      if (amt >= 200 || (lab.mineralType !== plan.output && amt > 0)) {
+        if (this.creep.withdraw(lab, lab.mineralType) === ERR_NOT_IN_RANGE) {
+          this.moveToTarget(lab, "#00e5ff");
+        }
+        return true;
+      }
+    }
+
+    // 3. Load input labs from Terminal or Storage when below 1,000
+    const terminal = this.creep.room.terminal;
+    const storage = this.creep.room.storage;
+    const tryLoadInput = (lab: StructureLab, reagent: ResourceConstant): boolean => {
+      if (lab.mineralType && lab.mineralType !== reagent) {
+        return false;
+      }
+      const current = lab.store[reagent] ?? 0;
+      if (current >= 1000) {
+        return false;
+      }
+      const source =
+        terminal && (terminal.store[reagent] ?? 0) >= 100
+          ? terminal
+          : storage && (storage.store[reagent] ?? 0) >= 100
+            ? storage
+            : null;
+      if (!source) {
+        return false;
+      }
+      const needed = Math.min(this.creep.store.getFreeCapacity(), 2000 - current, source.store[reagent] ?? 0);
+      if (needed <= 0) {
+        return false;
+      }
+      if (this.creep.withdraw(source, reagent, needed) === ERR_NOT_IN_RANGE) {
+        this.moveToTarget(source, "#00e5ff");
+      }
+      return true;
+    };
+
+    if (tryLoadInput(inputLab1, plan.input1)) {
+      return true;
+    }
+    return tryLoadInput(inputLab2, plan.input2);
   }
 }

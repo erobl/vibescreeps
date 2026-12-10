@@ -1,3 +1,5 @@
+import { LabClusterAnchor } from "managers/LabManager";
+
 export interface BuildPreviewItem {
   x: number;
   y: number;
@@ -11,6 +13,31 @@ export interface RoomBuildPreview {
 
 const PLAN_INTERVAL = 50;
 const MAX_CONCURRENT_SITES = 5;
+
+/**
+ * Compact 4x4 10-lab stamp where the first 2 tiles (1,1) and (2,2) are the input labs
+ * (within range 2 of all 8 output labs) and the diagonal corridor tiles (2,1), (1,2), (3,0), (0,3)
+ * remain open for creep walking access.
+ */
+const LAB_STAMP_OFFSETS: [number, number][] = [
+  [1, 1], // Input Lab 1 (RCL 6)
+  [2, 2], // Input Lab 2 (RCL 6)
+  [2, 0], // Output Lab 1 (RCL 6)
+  [1, 0], // Output Lab 2 (RCL 7)
+  [3, 1], // Output Lab 3 (RCL 7)
+  [0, 2], // Output Lab 4 (RCL 7)
+  [0, 1], // Output Lab 5 (RCL 8)
+  [3, 2], // Output Lab 6 (RCL 8)
+  [1, 3], // Output Lab 7 (RCL 8)
+  [2, 3] // Output Lab 8 (RCL 8)
+];
+
+const LAB_CORRIDOR_OFFSETS: [number, number][] = [
+  [2, 1],
+  [1, 2],
+  [3, 0],
+  [0, 3]
+];
 
 export class RoomPlanner {
   private room: Room;
@@ -89,17 +116,23 @@ export class RoomPlanner {
       );
     }
 
-    // 7. Terminal & Extractor (RCL 6+)
+    // 7. Terminal, Extractor & Labs (RCL 6+); reserve lab cluster early at RCL 5+ so extensions/roads don't take it
+    if (rcl >= 5) {
+      this.ensureLabCluster(spawn);
+    }
     if (rcl >= 6 && activeSites < MAX_CONCURRENT_SITES) {
       activeSites = this.planTerminal(spawn, activeSites);
     }
     if (rcl >= 6 && activeSites < MAX_CONCURRENT_SITES) {
       activeSites = this.planExtractor(activeSites);
     }
+    if (rcl >= 6 && activeSites < MAX_CONCURRENT_SITES) {
+      activeSites = this.planLabs(spawn, rcl, activeSites);
+    }
 
-    // 8. Roads from spawn to sources and controller (RCL 2+)
+    // 8. Roads from spawn to sources, controller, and (RCL 6+) mineral (RCL 2+)
     if (rcl >= 2 && activeSites < MAX_CONCURRENT_SITES) {
-      activeSites = this.planCoreRoads(spawn, controller, activeSites);
+      activeSites = this.planCoreRoads(spawn, controller, rcl, activeSites);
     }
 
     // 9. Checkerboard lattice roads around built base structures once all buildings & core roads are done (RCL 3+)
@@ -139,6 +172,9 @@ export class RoomPlanner {
       } else if (item.type === STRUCTURE_EXTRACTOR) {
         color = "#44ffaa";
         label = "X";
+      } else if (item.type === STRUCTURE_LAB) {
+        color = "#00e5ff";
+        label = "Lb";
       }
 
       visual.circle(item.x, item.y, {
@@ -294,7 +330,7 @@ export class RoomPlanner {
       return sites;
     }
 
-    const candidates = this.getCheckerboardCandidates(spawn);
+    const candidates = this.getCheckerboardCandidates(spawn, this.getLabClusterKeys());
     for (const pos of candidates) {
       if (remaining <= 0 || sites >= MAX_CONCURRENT_SITES) {
         break;
@@ -454,7 +490,15 @@ export class RoomPlanner {
       }
     }
 
-    // 2. Checkerboard structures in exact build order: Extensions -> Towers -> Storage
+    // 2. Reserve lab cluster tiles if RCL 5+ (targetRcl >= 6) so extensions don't claim them
+    const labCluster = targetRcl >= 6 ? this.ensureLabCluster(spawn) : this.room.memory.labCluster;
+    if (labCluster) {
+      for (const [dx, dy] of LAB_STAMP_OFFSETS) {
+        reserved.add((labCluster.y + dy) * 50 + (labCluster.x + dx));
+      }
+    }
+
+    // 3. Checkerboard structures in exact build order: Extensions -> Towers -> Storage
     const candidates = this.getCheckerboardCandidates(spawn, reserved);
     let candIdx = 0;
     const takeCheckerboard = (type: BuildableStructureConstant, maxAllowed: number): void => {
@@ -491,6 +535,24 @@ export class RoomPlanner {
         const minerals = this.room.find(FIND_MINERALS);
         if (minerals.length > 0) {
           items.push({ type: STRUCTURE_EXTRACTOR, x: minerals[0].pos.x, y: minerals[0].pos.y });
+        }
+      }
+      if (labCluster) {
+        const maxLabs = CONTROLLER_STRUCTURES[STRUCTURE_LAB][targetRcl];
+        let labsRemaining = maxLabs - countOf(STRUCTURE_LAB);
+        for (const [dx, dy] of LAB_STAMP_OFFSETS) {
+          if (labsRemaining <= 0) {
+            break;
+          }
+          const lx = labCluster.x + dx;
+          const ly = labCluster.y + dy;
+          const hasLab =
+            this.room.lookForAt(LOOK_STRUCTURES, lx, ly).some(s => s.structureType === STRUCTURE_LAB) ||
+            this.room.lookForAt(LOOK_CONSTRUCTION_SITES, lx, ly).some(s => s.structureType === STRUCTURE_LAB);
+          if (!hasLab) {
+            items.push({ type: STRUCTURE_LAB, x: lx, y: ly });
+            labsRemaining -= 1;
+          }
         }
       }
     }
@@ -618,6 +680,174 @@ export class RoomPlanner {
     return activeSites;
   }
 
+  private getLabClusterKeys(): Set<number> {
+    const keys = new Set<number>();
+    const cluster = this.room.memory.labCluster;
+    if (cluster) {
+      for (const [dx, dy] of LAB_STAMP_OFFSETS) {
+        keys.add((cluster.y + dy) * 50 + (cluster.x + dx));
+      }
+    }
+    return keys;
+  }
+
+  /**
+   * Finds and persists a compact 4x4 10-lab footprint inside the room's planned walls near Storage/Spawn.
+   */
+  private ensureLabCluster(spawn: StructureSpawn): LabClusterAnchor | undefined {
+    const existing = this.room.memory.labCluster;
+    if (existing) {
+      return existing;
+    }
+
+    const terrain = this.room.getTerrain();
+    const sources = this.room.find(FIND_SOURCES);
+    const controller = this.room.controller;
+    const minerals = this.room.find(FIND_MINERALS);
+    const plannedWallKeys = new Set<number>(
+      (this.room.memory.wallPlan?.tiles ?? []).map(t => t.y * 50 + t.x)
+    );
+
+    const anchorPos = this.room.storage ? this.room.storage.pos : spawn.pos;
+
+    // Collect all tiles reachable from anchorPos without crossing planned walls (strictly inside base)
+    const insideKeys = new Set<number>();
+    const visited = new Set<number>();
+    const queue: { x: number; y: number; dist: number }[] = [{ dist: 0, x: anchorPos.x, y: anchorPos.y }];
+    visited.add(anchorPos.y * 50 + anchorPos.x);
+    let head = 0;
+    while (head < queue.length) {
+      const curr = queue[head++];
+      insideKeys.add(curr.y * 50 + curr.x);
+      if (curr.dist >= 16) {
+        continue;
+      }
+      for (let dx = -1; dx <= 1; dx++) {
+        for (let dy = -1; dy <= 1; dy++) {
+          if (dx === 0 && dy === 0) {
+            continue;
+          }
+          const nx = curr.x + dx;
+          const ny = curr.y + dy;
+          if (nx <= 1 || nx >= 48 || ny <= 1 || ny >= 48) {
+            continue;
+          }
+          const nk = ny * 50 + nx;
+          if (visited.has(nk) || plannedWallKeys.has(nk) || terrain.get(nx, ny) === TERRAIN_MASK_WALL) {
+            continue;
+          }
+          visited.add(nk);
+          queue.push({ dist: curr.dist + 1, x: nx, y: ny });
+        }
+      }
+    }
+
+    const isValidAnchor = (ox: number, oy: number, disallowRoad: boolean): boolean => {
+      if (ox < 3 || ox > 43 || oy < 3 || oy > 43) {
+        return false;
+      }
+      for (const [dx, dy] of LAB_STAMP_OFFSETS) {
+        const x = ox + dx;
+        const y = oy + dy;
+        const key = y * 50 + x;
+        if (!insideKeys.has(key) || plannedWallKeys.has(key)) {
+          return false;
+        }
+        if (!this.isBuildableTile(x, y, disallowRoad)) {
+          return false;
+        }
+        if (
+          sources.some(s => s.pos.inRangeTo(x, y, 1)) ||
+          minerals.some(m => m.pos.inRangeTo(x, y, 1)) ||
+          (controller && controller.pos.inRangeTo(x, y, 2))
+        ) {
+          return false;
+        }
+      }
+      for (const [dx, dy] of LAB_CORRIDOR_OFFSETS) {
+        const x = ox + dx;
+        const y = oy + dy;
+        if (terrain.get(x, y) === TERRAIN_MASK_WALL || plannedWallKeys.has(y * 50 + x)) {
+          return false;
+        }
+        const structs = this.room.lookForAt(LOOK_STRUCTURES, x, y);
+        if (structs.some(s => s.structureType !== STRUCTURE_ROAD && s.structureType !== STRUCTURE_RAMPART)) {
+          return false;
+        }
+      }
+      return true;
+    };
+
+    const search = (disallowRoad: boolean): LabClusterAnchor | undefined => {
+      let best: LabClusterAnchor | undefined;
+      let bestScore = Number.MAX_SAFE_INTEGER;
+      for (let oy = 3; oy <= 43; oy++) {
+        for (let ox = 3; ox <= 43; ox++) {
+          if (!isValidAnchor(ox, oy, disallowRoad)) {
+            continue;
+          }
+          const cx = ox + 1.5;
+          const cy = oy + 1.5;
+          const distAnchor = Math.abs(cx - anchorPos.x) + Math.abs(cy - anchorPos.y);
+          const distSpawn = Math.abs(cx - spawn.pos.x) + Math.abs(cy - spawn.pos.y);
+          const score = distAnchor * 2 + distSpawn;
+          if (score < bestScore) {
+            bestScore = score;
+            best = { x: ox, y: oy };
+          }
+        }
+      }
+      return best;
+    };
+
+    const chosen = search(true) ?? search(false);
+    if (chosen) {
+      this.room.memory.labCluster = chosen;
+    }
+    return chosen;
+  }
+
+  private planLabs(spawn: StructureSpawn, rcl: number, activeSites: number): number {
+    let sites = activeSites;
+    if (sites >= MAX_CONCURRENT_SITES) {
+      return sites;
+    }
+
+    const maxLabs = CONTROLLER_STRUCTURES[STRUCTURE_LAB][rcl];
+    const existingCount =
+      this.room.find(FIND_MY_STRUCTURES, { filter: s => s.structureType === STRUCTURE_LAB }).length +
+      this.room.find(FIND_CONSTRUCTION_SITES, { filter: s => s.structureType === STRUCTURE_LAB }).length;
+    let remaining = maxLabs - existingCount;
+    if (remaining <= 0) {
+      return sites;
+    }
+
+    const cluster = this.ensureLabCluster(spawn);
+    if (!cluster) {
+      return sites;
+    }
+
+    for (const [dx, dy] of LAB_STAMP_OFFSETS) {
+      if (remaining <= 0 || sites >= MAX_CONCURRENT_SITES) {
+        break;
+      }
+      const x = cluster.x + dx;
+      const y = cluster.y + dy;
+      const hasLab =
+        this.room.lookForAt(LOOK_STRUCTURES, x, y).some(s => s.structureType === STRUCTURE_LAB) ||
+        this.room.lookForAt(LOOK_CONSTRUCTION_SITES, x, y).some(s => s.structureType === STRUCTURE_LAB);
+      if (hasLab) {
+        continue;
+      }
+      if (this.room.createConstructionSite(x, y, STRUCTURE_LAB) === OK) {
+        remaining -= 1;
+        sites += 1;
+      }
+    }
+
+    return sites;
+  }
+
   private findNearbyBuildableTile(
     anchor: RoomPosition,
     radius: number,
@@ -655,7 +885,7 @@ export class RoomPlanner {
   }
 
   private getReservedPlannedKeys(): Set<number> {
-    const keys = new Set<number>();
+    const keys = this.getLabClusterKeys();
     const items = this.room.memory.buildPreview?.items;
     if (items) {
       for (const item of items) {
@@ -665,7 +895,7 @@ export class RoomPlanner {
     return keys;
   }
 
-  private planCoreRoads(spawn: StructureSpawn, controller: StructureController, activeSites: number): number {
+  private planCoreRoads(spawn: StructureSpawn, controller: StructureController, rcl: number, activeSites: number): number {
     let sites = activeSites;
     const reservedPlannedKeys = this.getReservedPlannedKeys();
     const solidWallKeys = new Set<number>(
@@ -673,6 +903,11 @@ export class RoomPlanner {
     );
     const targets: RoomPosition[] = this.room.find(FIND_SOURCES).map(s => s.pos);
     targets.push(controller.pos);
+    if (rcl >= 6) {
+      for (const mineral of this.room.find(FIND_MINERALS)) {
+        targets.push(mineral.pos);
+      }
+    }
 
     for (const target of targets) {
       if (sites >= MAX_CONCURRENT_SITES) {

@@ -1,4 +1,5 @@
 import { RoleTargets, SpawnManager } from "managers/SpawnManager";
+import { LabManager } from "managers/LabManager";
 import { LinkManager } from "managers/LinkManager";
 import { RoomCache } from "utils/RoomCache";
 import { RoomPlanner } from "managers/RoomPlanner";
@@ -14,6 +15,7 @@ export class RoomManager {
   private roomPlanner: RoomPlanner;
   private linkManager: LinkManager;
   private terminalManager: TerminalManager;
+  private labManager: LabManager;
   private wallPlanner: WallPlanner;
 
   public constructor(room: Room) {
@@ -22,6 +24,7 @@ export class RoomManager {
     this.roomPlanner = new RoomPlanner(room);
     this.linkManager = new LinkManager(room);
     this.terminalManager = new TerminalManager(room);
+    this.labManager = new LabManager(room);
     this.wallPlanner = new WallPlanner(room);
   }
 
@@ -34,6 +37,7 @@ export class RoomManager {
     this.wallPlanner.run();
     this.linkManager.run();
     this.terminalManager.run();
+    this.labManager.run();
     this.runTowers();
     this.spawnManager.run();
     this.drawHud();

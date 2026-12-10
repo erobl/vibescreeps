@@ -1,9 +1,29 @@
 const TERMINAL_INTERVAL = 20;
-const SEND_CHUNK = 5000;
+const ENERGY_SEND_CHUNK = 5000;
+const MINERAL_SEND_CHUNK = 2000;
+const MINERAL_SURPLUS_THRESHOLD = 5000;
+const MINERAL_TARGET_MIN = 2000;
+const MINERAL_SELL_THRESHOLD = 25000;
+const MINERAL_SELL_CHUNK = 5000;
+const MIN_SELL_PRICE = 0.05;
+
+function getBaseMinerals(): MineralConstant[] {
+  return [
+    RESOURCE_HYDROGEN,
+    RESOURCE_OXYGEN,
+    RESOURCE_UTRIUM,
+    RESOURCE_LEMERGIUM,
+    RESOURCE_KEANIUM,
+    RESOURCE_ZYNTHIUM,
+    RESOURCE_CATALYST
+  ];
+}
 
 /**
- * Manages inter-room energy balancing via RCL 6+ Terminals.
- * Beams surplus energy to owned colonies with low storage or active DEFCON >= 2.
+ * Manages RCL 6+ Terminal logistics:
+ * 1. Inter-room energy balancing (prioritizing DEFCON >= 2 siege rooms, then low-storage colonies).
+ * 2. Inter-room base mineral sharing so every RCL 6+ room can run lab reactions.
+ * 3. Conservative market selling when raw minerals pile up past 25k in the Terminal.
  */
 export class TerminalManager {
   private room: Room;
@@ -23,8 +43,20 @@ export class TerminalManager {
       return;
     }
 
-    if (storage.store[RESOURCE_ENERGY] < 100000 || terminal.store[RESOURCE_ENERGY] < SEND_CHUNK * 2) {
+    if (this.balanceEnergy(terminal, storage)) {
       return;
+    }
+
+    if (this.shareMinerals(terminal)) {
+      return;
+    }
+
+    this.sellExcessMinerals(terminal);
+  }
+
+  private balanceEnergy(terminal: StructureTerminal, storage: StructureStorage): boolean {
+    if (storage.store[RESOURCE_ENERGY] < 100000 || terminal.store[RESOURCE_ENERGY] < ENERGY_SEND_CHUNK * 2) {
+      return false;
     }
 
     // Prioritize owned rooms under siege (DEFCON >= 2), then lowest-storage owned room below 50k
@@ -39,7 +71,7 @@ export class TerminalManager {
       if (!other.controller || !other.controller.my || !other.terminal) {
         continue;
       }
-      if (other.terminal.store.getFreeCapacity(RESOURCE_ENERGY) < SEND_CHUNK) {
+      if (other.terminal.store.getFreeCapacity(RESOURCE_ENERGY) < ENERGY_SEND_CHUNK) {
         continue;
       }
 
@@ -57,12 +89,102 @@ export class TerminalManager {
     }
 
     if (!bestTarget) {
-      return;
+      return false;
     }
 
-    const txCost = Game.market.calcTransactionCost(SEND_CHUNK, this.room.name, bestTarget.name);
-    if (terminal.store[RESOURCE_ENERGY] >= SEND_CHUNK + txCost) {
-      terminal.send(RESOURCE_ENERGY, SEND_CHUNK, bestTarget.name, "Empire energy balance");
+    const txCost = Game.market.calcTransactionCost(ENERGY_SEND_CHUNK, this.room.name, bestTarget.name);
+    if (terminal.store[RESOURCE_ENERGY] >= ENERGY_SEND_CHUNK + txCost) {
+      return terminal.send(RESOURCE_ENERGY, ENERGY_SEND_CHUNK, bestTarget.name, "Empire energy balance") === OK;
     }
+    return false;
+  }
+
+  private shareMinerals(terminal: StructureTerminal): boolean {
+    if (terminal.store[RESOURCE_ENERGY] < 5000) {
+      return false;
+    }
+
+    for (const mineral of getBaseMinerals()) {
+      const amount = terminal.store[mineral] ?? 0;
+      if (amount < MINERAL_SURPLUS_THRESHOLD) {
+        continue;
+      }
+
+      let bestTarget: Room | null = null;
+      let lowestStock = MINERAL_TARGET_MIN;
+
+      for (const roomName in Game.rooms) {
+        if (roomName === this.room.name) {
+          continue;
+        }
+        const other = Game.rooms[roomName];
+        if (!other.controller || !other.controller.my || !other.terminal) {
+          continue;
+        }
+        if (other.terminal.store.getFreeCapacity(mineral) < MINERAL_SEND_CHUNK) {
+          continue;
+        }
+
+        const otherStock =
+          (other.terminal.store[mineral] ?? 0) + (other.storage ? other.storage.store[mineral] ?? 0 : 0);
+        if (otherStock < lowestStock) {
+          lowestStock = otherStock;
+          bestTarget = other;
+        }
+      }
+
+      if (!bestTarget) {
+        continue;
+      }
+
+      const txCost = Game.market.calcTransactionCost(MINERAL_SEND_CHUNK, this.room.name, bestTarget.name);
+      if (terminal.store[RESOURCE_ENERGY] >= txCost + 1000) {
+        return terminal.send(mineral, MINERAL_SEND_CHUNK, bestTarget.name, `Share ${mineral}`) === OK;
+      }
+    }
+
+    return false;
+  }
+
+  private sellExcessMinerals(terminal: StructureTerminal): boolean {
+    if (terminal.store[RESOURCE_ENERGY] < 5000 || !Game.market || !Game.market.getAllOrders) {
+      return false;
+    }
+
+    for (const mineral of getBaseMinerals()) {
+      const stock = terminal.store[mineral] ?? 0;
+      if (stock < MINERAL_SELL_THRESHOLD) {
+        continue;
+      }
+
+      const orders = Game.market.getAllOrders({ resourceType: mineral, type: ORDER_BUY });
+      let bestOrder: Order | null = null;
+      let bestPrice = MIN_SELL_PRICE;
+
+      for (const order of orders) {
+        if (!order.roomName || order.amount < 500 || order.price < bestPrice) {
+          continue;
+        }
+        const sellAmount = Math.min(MINERAL_SELL_CHUNK, order.amount, stock - MINERAL_SURPLUS_THRESHOLD);
+        if (sellAmount < 500) {
+          continue;
+        }
+        const txCost = Game.market.calcTransactionCost(sellAmount, this.room.name, order.roomName);
+        if (txCost > sellAmount || terminal.store[RESOURCE_ENERGY] < txCost + 1000) {
+          continue;
+        }
+        bestPrice = order.price;
+        bestOrder = order;
+      }
+
+      if (bestOrder && bestOrder.roomName) {
+        const sellAmount = Math.min(MINERAL_SELL_CHUNK, bestOrder.amount, stock - MINERAL_SURPLUS_THRESHOLD);
+        if (Game.market.deal(bestOrder.id, sellAmount, this.room.name) === OK) {
+          return true;
+        }
+      }
+    }
+
+    return false;
   }
 }

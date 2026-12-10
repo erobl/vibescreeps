@@ -1,3 +1,4 @@
+import { LabClusterAnchor, LabPlan } from "managers/LabManager";
 import { CreepRole } from "creeps/CreepJob";
 import { ErrorMapper } from "utils/ErrorMapper";
 import { RoomBuildPreview } from "managers/RoomPlanner";
@@ -54,6 +55,8 @@ declare global {
     wallPlan?: RoomWallPlan;
     buildPreview?: RoomBuildPreview;
     showBuildPreview?: boolean;
+    labCluster?: LabClusterAnchor;
+    labPlan?: LabPlan;
   }
 
   // Syntax for adding properties to `global` (ex "global.log")

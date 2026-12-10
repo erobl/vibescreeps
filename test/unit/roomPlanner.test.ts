@@ -125,10 +125,12 @@ describe("RoomPlanner", () => {
     g.STRUCTURE_LINK = "link";
     g.STRUCTURE_TERMINAL = "terminal";
     g.STRUCTURE_EXTRACTOR = "extractor";
+    g.STRUCTURE_LAB = "lab";
     g.STRUCTURE_CONTAINER = "container";
     g.STRUCTURE_ROAD = "road";
     g.CONTROLLER_STRUCTURES = {
       extension: { 1: 0, 2: 5, 3: 10, 4: 20, 5: 30, 6: 40, 7: 50, 8: 60 },
+      lab: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 3, 7: 6, 8: 10 },
       link: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 2, 6: 3, 7: 4, 8: 6 },
       storage: { 1: 0, 2: 0, 3: 0, 4: 1, 5: 1, 6: 1, 7: 1, 8: 1 },
       tower: { 1: 0, 2: 0, 3: 1, 4: 1, 5: 2, 6: 2, 7: 3, 8: 6 }
@@ -291,5 +293,7 @@ describe("RoomPlanner", () => {
     const previewTypes = room.memory.buildPreview.items.map((i: any) => i.type);
     assert.include(previewTypes, "terminal");
     assert.include(previewTypes, "extractor");
+    assert.include(previewTypes, "lab");
+    assert.isDefined(room.memory.labCluster);
   });
 });
