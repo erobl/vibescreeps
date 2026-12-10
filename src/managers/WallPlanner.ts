@@ -91,11 +91,13 @@ export class WallPlanner {
         break;
       }
 
-      const structureType = tile.type === "rampart" ? STRUCTURE_RAMPART : STRUCTURE_WALL;
       const existing = this.room.lookForAt(LOOK_STRUCTURES, tile.x, tile.y);
       if (existing.some(s => s.structureType === STRUCTURE_WALL || s.structureType === STRUCTURE_RAMPART)) {
         continue;
       }
+
+      const hasRoad = existing.some(s => s.structureType === STRUCTURE_ROAD);
+      const structureType = tile.type === "rampart" || hasRoad ? STRUCTURE_RAMPART : STRUCTURE_WALL;
 
       const existingSites = this.room.lookForAt(LOOK_CONSTRUCTION_SITES, tile.x, tile.y);
       if (existingSites.length > 0) {
@@ -288,8 +290,9 @@ export class WallPlanner {
           addEdge(inNode, outNode, INF);
           addEdge(outNode, SINK, INF);
         } else {
-          // Normal buildable tile: capacity 1 so min-cut minimizes total wall tiles
-          addEdge(inNode, outNode, 1);
+          // Capacity 10 normally, 11 on existing roads so equal-width cuts automatically shift off roads
+          const tileCap = roadKeys && roadKeys.has(idx) ? 11 : 10;
+          addEdge(inNode, outNode, tileCap);
         }
 
         for (let dx = -1; dx <= 1; dx++) {
