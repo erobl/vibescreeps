@@ -128,13 +128,13 @@ export class Defender extends CreepJob {
 
     if (hasAttack) {
       if (this.creep.attack(target) === ERR_NOT_IN_RANGE) {
-        this.creep.moveTo(target, { visualizePathStyle: { stroke: "#ff0000" }, reusePath: 2 });
+        this.creep.moveTo(target, { maxRooms: 1, reusePath: 2, visualizePathStyle: { stroke: "#ff0000" } });
       }
       return;
     }
 
     if (hasRanged && range > 3) {
-      this.creep.moveTo(target, { range: 3, visualizePathStyle: { stroke: "#ff0000" }, reusePath: 2 });
+      this.creep.moveTo(target, { maxRooms: 1, range: 3, reusePath: 2, visualizePathStyle: { stroke: "#ff0000" } });
     }
   }
 }
