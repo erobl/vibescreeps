@@ -546,10 +546,7 @@ export class RoomPlanner {
           }
           const lx = labCluster.x + dx;
           const ly = labCluster.y + dy;
-          const hasLab =
-            this.room.lookForAt(LOOK_STRUCTURES, lx, ly).some(s => s.structureType === STRUCTURE_LAB) ||
-            this.room.lookForAt(LOOK_CONSTRUCTION_SITES, lx, ly).some(s => s.structureType === STRUCTURE_LAB);
-          if (!hasLab) {
+          if (this.isBuildableTile(lx, ly, false)) {
             items.push({ type: STRUCTURE_LAB, x: lx, y: ly });
             labsRemaining -= 1;
           }
@@ -650,9 +647,10 @@ export class RoomPlanner {
       return activeSites;
     }
 
+    const labKeys = this.getLabClusterKeys();
     const pos =
-      (this.room.storage ? this.findNearbyBuildableTile(this.room.storage.pos, 2, spawn.pos) : null) ??
-      this.getCheckerboardCandidates(spawn)[0];
+      (this.room.storage ? this.findNearbyBuildableTile(this.room.storage.pos, 2, spawn.pos, labKeys) : null) ??
+      this.getCheckerboardCandidates(spawn, labKeys)[0];
     if (pos && this.room.createConstructionSite(pos.x, pos.y, STRUCTURE_TERMINAL) === OK) {
       return activeSites + 1;
     }
@@ -833,10 +831,7 @@ export class RoomPlanner {
       }
       const x = cluster.x + dx;
       const y = cluster.y + dy;
-      const hasLab =
-        this.room.lookForAt(LOOK_STRUCTURES, x, y).some(s => s.structureType === STRUCTURE_LAB) ||
-        this.room.lookForAt(LOOK_CONSTRUCTION_SITES, x, y).some(s => s.structureType === STRUCTURE_LAB);
-      if (hasLab) {
+      if (!this.isBuildableTile(x, y, false)) {
         continue;
       }
       if (this.room.createConstructionSite(x, y, STRUCTURE_LAB) === OK) {
