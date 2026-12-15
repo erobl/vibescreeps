@@ -3,7 +3,8 @@ const ENERGY_SEND_CHUNK = 5000;
 const MINERAL_SEND_CHUNK = 2000;
 const MINERAL_SURPLUS_THRESHOLD = 5000;
 const MINERAL_TARGET_MIN = 2000;
-const MINERAL_SELL_THRESHOLD = 25000;
+const MINERAL_SELL_THRESHOLD = 15000;
+const MINERAL_SELL_RESERVE = 10000;
 const MINERAL_SELL_CHUNK = 5000;
 const MIN_SELL_PRICE = 0.05;
 
@@ -165,7 +166,7 @@ export class TerminalManager {
         if (!order.roomName || order.amount < 500 || order.price < bestPrice) {
           continue;
         }
-        const sellAmount = Math.min(MINERAL_SELL_CHUNK, order.amount, stock - MINERAL_SURPLUS_THRESHOLD);
+        const sellAmount = Math.min(MINERAL_SELL_CHUNK, order.amount, stock - MINERAL_SELL_RESERVE);
         if (sellAmount < 500) {
           continue;
         }
@@ -178,7 +179,7 @@ export class TerminalManager {
       }
 
       if (bestOrder && bestOrder.roomName) {
-        const sellAmount = Math.min(MINERAL_SELL_CHUNK, bestOrder.amount, stock - MINERAL_SURPLUS_THRESHOLD);
+        const sellAmount = Math.min(MINERAL_SELL_CHUNK, bestOrder.amount, stock - MINERAL_SELL_RESERVE);
         if (Game.market.deal(bestOrder.id, sellAmount, this.room.name) === OK) {
           return true;
         }
