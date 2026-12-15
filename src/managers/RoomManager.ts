@@ -22,7 +22,7 @@ export function getWallRepairTarget(room: Room): number {
   }
   if (rcl === 5) {
     if (storageEnergy >= 400000) {
-      return 1000000;
+      return 2000000;
     }
     if (storageEnergy >= 150000) {
       return 500000;
@@ -31,7 +31,7 @@ export function getWallRepairTarget(room: Room): number {
   }
   if (rcl === 6) {
     if (storageEnergy >= 400000) {
-      return 2000000;
+      return 3000000;
     }
     if (storageEnergy >= 150000) {
       return 1000000;

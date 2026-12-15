@@ -34,8 +34,8 @@ describe("PvP Defense (Wall Scaling & Tower Focus-Fire)", () => {
     assert.equal(getWallRepairTarget(mkRoom(5, 40000)), 50000);
     assert.equal(getWallRepairTarget(mkRoom(5, 100000)), 200000);
     assert.equal(getWallRepairTarget(mkRoom(5, 200000)), 500000);
-    assert.equal(getWallRepairTarget(mkRoom(5, 500000)), 1000000);
-    assert.equal(getWallRepairTarget(mkRoom(6, 500000)), 2000000);
+    assert.equal(getWallRepairTarget(mkRoom(5, 500000)), 2000000);
+    assert.equal(getWallRepairTarget(mkRoom(6, 500000)), 3000000);
     assert.equal(getWallRepairTarget(mkRoom(7, 500000)), 5000000);
   });
 

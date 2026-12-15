@@ -258,7 +258,7 @@ export class SpawnManager {
     if (hasConstructionSites) {
       builderTarget = sourceContainers.length === 0 ? 4 : 2;
     } else if (underSiegeWithWalls) {
-      builderTarget = 1;
+      builderTarget = 2;
     } else if (wallsNeedFortify) {
       builderTarget = storageEnergy >= 400000 ? 2 : 1;
     } else if (needsPreTowerRepair) {
@@ -383,14 +383,16 @@ export class SpawnManager {
         continue;
       }
 
-      // Let the closest eligible owned colony (RCL 4+, Storage, DEFCON 0) handle this expansion
+      // Let the closest eligible owned colony (RCL 4+, Storage, active Spawn, DEFCON 0) handle this expansion/rebuild
       const closerEligibleExists = Object.values(Game.rooms).some(
         r =>
           r.name !== this.room.name &&
+          r.name !== targetName &&
           r.controller &&
           r.controller.my &&
           r.controller.level >= 4 &&
           r.storage !== undefined &&
+          r.find(FIND_MY_SPAWNS).length > 0 &&
           (r.memory.defcon ?? 0) === 0 &&
           Game.map.getRoomLinearDistance(r.name, targetName) < myDist
       );
@@ -400,6 +402,10 @@ export class SpawnManager {
 
       const targetRoom = Game.rooms[targetName];
       const isOwned = Boolean(targetRoom && targetRoom.controller && targetRoom.controller.my);
+
+      if (targetRoom && targetRoom.find(FIND_HOSTILE_CREEPS).length > 0) {
+        continue;
+      }
 
       if (!isOwned) {
         if (ownedCount >= Game.gcl.level) {
