@@ -11,6 +11,14 @@ export interface RoomBuildPreview {
   items: BuildPreviewItem[];
 }
 
+export interface RoomBasePlan {
+  storage?: { x: number; y: number };
+  storageLink?: { x: number; y: number };
+  terminal?: { x: number; y: number };
+  controllerLink?: { x: number; y: number };
+  sourceLinks?: { x: number; y: number; sourceId: Id<Source> }[];
+}
+
 const PLAN_INTERVAL = 50;
 const MAX_CONCURRENT_SITES = 5;
 
@@ -64,11 +72,14 @@ export class RoomPlanner {
     const spawn = spawns[0];
     const rcl = controller.level;
 
-    const needsPreview = !this.room.memory.buildPreview;
-    if (!needsPreview && lastPlanned !== undefined && Game.time - lastPlanned < PLAN_INTERVAL) {
+    const needsPlan = !this.room.memory.buildPreview || !this.room.memory.basePlan;
+    if (!needsPlan && lastPlanned !== undefined && Game.time - lastPlanned < PLAN_INTERVAL) {
       return;
     }
     this.room.memory.lastPlannedTick = Game.time;
+
+    // 0. Upfront reservation at RCL 1+: reserve tight Storage/Link/Terminal hub, Controller/Source Links, and 10-Lab cluster
+    this.ensureBasePlan(spawn, controller);
 
     let activeSites = this.room.find(FIND_CONSTRUCTION_SITES).length;
     if (activeSites < MAX_CONCURRENT_SITES) {
@@ -108,18 +119,10 @@ export class RoomPlanner {
 
     // 6. Storage (RCL 4+)
     if (rcl >= 4 && activeSites < MAX_CONCURRENT_SITES) {
-      activeSites = this.planCheckerboardStructures(
-        spawn,
-        STRUCTURE_STORAGE,
-        CONTROLLER_STRUCTURES[STRUCTURE_STORAGE][rcl],
-        activeSites
-      );
+      activeSites = this.planStorage(spawn, activeSites);
     }
 
-    // 7. Terminal, Extractor & Labs (RCL 6+); reserve lab cluster early at RCL 5+ so extensions/roads don't take it
-    if (rcl >= 5) {
-      this.ensureLabCluster(spawn);
-    }
+    // 7. Terminal, Extractor & Labs (RCL 6+)
     if (rcl >= 6 && activeSites < MAX_CONCURRENT_SITES) {
       activeSites = this.planTerminal(spawn, activeSites);
     }
@@ -149,47 +152,100 @@ export class RoomPlanner {
       return;
     }
     const preview = this.room.memory.buildPreview;
-    if (!preview || preview.items.length === 0) {
+    const basePlan = this.room.memory.basePlan;
+    const labCluster = this.room.memory.labCluster;
+    if ((!preview || preview.items.length === 0) && !basePlan && !labCluster) {
       return;
     }
 
     const visual = this.room.visual;
-    for (const item of preview.items) {
+    const drawnKeys = new Set<number>();
+
+    const drawMarker = (x: number, y: number, type: BuildableStructureConstant, alpha: number): void => {
+      const key = y * 50 + x;
+      if (drawnKeys.has(key)) {
+        return;
+      }
+      drawnKeys.add(key);
+
       let color = "#ffdd44";
       let label = "E";
-      if (item.type === STRUCTURE_LINK) {
+      if (type === STRUCTURE_LINK) {
         color = "#cc66ff";
         label = "L";
-      } else if (item.type === STRUCTURE_TOWER) {
+      } else if (type === STRUCTURE_TOWER) {
         color = "#ff5544";
         label = "T";
-      } else if (item.type === STRUCTURE_STORAGE) {
+      } else if (type === STRUCTURE_STORAGE) {
         color = "#44ddff";
         label = "S";
-      } else if (item.type === STRUCTURE_TERMINAL) {
+      } else if (type === STRUCTURE_TERMINAL) {
         color = "#ffaa44";
         label = "M";
-      } else if (item.type === STRUCTURE_EXTRACTOR) {
+      } else if (type === STRUCTURE_EXTRACTOR) {
         color = "#44ffaa";
         label = "X";
-      } else if (item.type === STRUCTURE_LAB) {
+      } else if (type === STRUCTURE_LAB) {
         color = "#00e5ff";
         label = "Lb";
       }
 
-      visual.circle(item.x, item.y, {
+      visual.circle(x, y, {
         fill: "transparent",
-        opacity: 0.55,
+        opacity: alpha * 0.75,
         radius: 0.38,
         stroke: color,
         strokeWidth: 0.08
       });
-      visual.text(label, item.x, item.y + 0.16, {
+      visual.text(label, x, y + 0.16, {
         align: "center",
         color,
         font: "bold 0.45 sans-serif",
-        opacity: 0.75
+        opacity: alpha
       });
+    };
+
+    // 1. Next-RCL items at full preview brightness
+    if (preview) {
+      for (const item of preview.items) {
+        drawMarker(item.x, item.y, item.type, 0.8);
+      }
+    }
+
+    // 2. Long-term reserved blueprint (Storage, Terminal, Links, 10-Lab cluster) at softer opacity
+    const hasStructAt = (x: number, y: number, type: BuildableStructureConstant): boolean =>
+      this.room.lookForAt(LOOK_STRUCTURES, x, y).some(s => s.structureType === type);
+
+    if (basePlan) {
+      if (basePlan.storage && !hasStructAt(basePlan.storage.x, basePlan.storage.y, STRUCTURE_STORAGE)) {
+        drawMarker(basePlan.storage.x, basePlan.storage.y, STRUCTURE_STORAGE, 0.48);
+      }
+      if (basePlan.terminal && !hasStructAt(basePlan.terminal.x, basePlan.terminal.y, STRUCTURE_TERMINAL)) {
+        drawMarker(basePlan.terminal.x, basePlan.terminal.y, STRUCTURE_TERMINAL, 0.48);
+      }
+      if (basePlan.storageLink && !hasStructAt(basePlan.storageLink.x, basePlan.storageLink.y, STRUCTURE_LINK)) {
+        drawMarker(basePlan.storageLink.x, basePlan.storageLink.y, STRUCTURE_LINK, 0.48);
+      }
+      if (basePlan.controllerLink && !hasStructAt(basePlan.controllerLink.x, basePlan.controllerLink.y, STRUCTURE_LINK)) {
+        drawMarker(basePlan.controllerLink.x, basePlan.controllerLink.y, STRUCTURE_LINK, 0.48);
+      }
+      if (basePlan.sourceLinks) {
+        for (const sl of basePlan.sourceLinks) {
+          if (!hasStructAt(sl.x, sl.y, STRUCTURE_LINK)) {
+            drawMarker(sl.x, sl.y, STRUCTURE_LINK, 0.48);
+          }
+        }
+      }
+    }
+
+    if (labCluster) {
+      for (const [dx, dy] of LAB_STAMP_OFFSETS) {
+        const lx = labCluster.x + dx;
+        const ly = labCluster.y + dy;
+        if (!hasStructAt(lx, ly, STRUCTURE_LAB)) {
+          drawMarker(lx, ly, STRUCTURE_LAB, 0.42);
+        }
+      }
     }
   }
 
@@ -330,7 +386,7 @@ export class RoomPlanner {
       return sites;
     }
 
-    const candidates = this.getCheckerboardCandidates(spawn, this.getLabClusterKeys());
+    const candidates = this.getCheckerboardCandidates(spawn, this.getReservedBaseKeys());
     for (const pos of candidates) {
       if (remaining <= 0 || sites >= MAX_CONCURRENT_SITES) {
         break;
@@ -342,6 +398,27 @@ export class RoomPlanner {
     }
 
     return sites;
+  }
+
+  private planStorage(spawn: StructureSpawn, activeSites: number): number {
+    if (activeSites >= MAX_CONCURRENT_SITES || this.room.storage) {
+      return activeSites;
+    }
+    const existingSite = this.room.find(FIND_CONSTRUCTION_SITES, {
+      filter: s => s.structureType === STRUCTURE_STORAGE
+    });
+    if (existingSite.length > 0) {
+      return activeSites;
+    }
+
+    const planned = this.room.memory.basePlan?.storage;
+    if (planned && this.isBuildableTile(planned.x, planned.y, false)) {
+      if (this.room.createConstructionSite(planned.x, planned.y, STRUCTURE_STORAGE) === OK) {
+        return activeSites + 1;
+      }
+    }
+
+    return this.planCheckerboardStructures(spawn, STRUCTURE_STORAGE, 1, activeSites);
   }
 
   private getCheckerboardCandidates(spawn: StructureSpawn, reservedKeys?: Set<number>): { x: number; y: number }[] {
@@ -431,7 +508,8 @@ export class RoomPlanner {
   private updateBuildPreview(spawn: StructureSpawn, controller: StructureController, rcl: number): void {
     const targetRcl = Math.min(8, rcl + 1);
     const items: BuildPreviewItem[] = [];
-    const reserved = new Set<number>();
+    const reserved = this.getReservedBaseKeys();
+    const basePlan = this.room.memory.basePlan;
 
     const countOf = (type: BuildableStructureConstant): number =>
       this.room.find(FIND_MY_STRUCTURES, { filter: s => s.structureType === type }).length +
@@ -449,17 +527,28 @@ export class RoomPlanner {
         existingLinkSites.some(s => s.pos.inRangeTo(pos, range));
 
       if (linksRemaining > 0 && !hasLinkNear(controller.pos, 3)) {
-        const pos = this.findNearbyBuildableTile(controller.pos, 2, spawn.pos, reserved);
+        const pos =
+          (basePlan?.controllerLink && this.isBuildableTile(basePlan.controllerLink.x, basePlan.controllerLink.y, false)
+            ? basePlan.controllerLink
+            : null) ?? this.findNearbyBuildableTile(controller.pos, 2, spawn.pos, reserved);
         if (pos) {
           items.push({ type: STRUCTURE_LINK, x: pos.x, y: pos.y });
           reserved.add(pos.y * 50 + pos.x);
           linksRemaining -= 1;
         }
       }
-      if (linksRemaining > 0 && this.room.storage && !hasLinkNear(this.room.storage.pos, 2)) {
+      const storageRef = this.room.storage
+        ? this.room.storage.pos
+        : basePlan?.storage
+          ? new RoomPosition(basePlan.storage.x, basePlan.storage.y, this.room.name)
+          : null;
+      if (linksRemaining > 0 && storageRef && !hasLinkNear(storageRef, 2)) {
         const pos =
-          this.findNearbyBuildableTile(this.room.storage.pos, 1, spawn.pos, reserved) ??
-          this.findNearbyBuildableTile(this.room.storage.pos, 2, spawn.pos, reserved);
+          (basePlan?.storageLink && this.isBuildableTile(basePlan.storageLink.x, basePlan.storageLink.y, false)
+            ? basePlan.storageLink
+            : null) ??
+          this.findNearbyBuildableTile(storageRef, 1, spawn.pos, reserved) ??
+          this.findNearbyBuildableTile(storageRef, 2, spawn.pos, reserved);
         if (pos) {
           items.push({ type: STRUCTURE_LINK, x: pos.x, y: pos.y });
           reserved.add(pos.y * 50 + pos.x);
@@ -467,7 +556,7 @@ export class RoomPlanner {
         }
       }
       if (linksRemaining > 0) {
-        const refPos = this.room.storage ? this.room.storage.pos : spawn.pos;
+        const refPos = storageRef ?? spawn.pos;
         const sources = this.room.find(FIND_SOURCES).sort((a, b) => refPos.getRangeTo(b.pos) - refPos.getRangeTo(a.pos));
         for (const source of sources) {
           if (linksRemaining <= 0) {
@@ -476,11 +565,14 @@ export class RoomPlanner {
           if (hasLinkNear(source.pos, 2)) {
             continue;
           }
+          const plannedSrc = basePlan?.sourceLinks?.find(sl => sl.sourceId === source.id);
           const containers = source.pos.findInRange<StructureContainer>(FIND_STRUCTURES, 1, {
             filter: (s): s is StructureContainer => s.structureType === STRUCTURE_CONTAINER
           });
           const anchor = containers.length > 0 ? containers[0].pos : source.pos;
-          const pos = this.findNearbyBuildableTile(anchor, 1, spawn.pos, reserved);
+          const pos =
+            (plannedSrc && this.isBuildableTile(plannedSrc.x, plannedSrc.y, false) ? plannedSrc : null) ??
+            this.findNearbyBuildableTile(anchor, 1, spawn.pos, reserved);
           if (pos) {
             items.push({ type: STRUCTURE_LINK, x: pos.x, y: pos.y });
             reserved.add(pos.y * 50 + pos.x);
@@ -490,15 +582,7 @@ export class RoomPlanner {
       }
     }
 
-    // 2. Reserve lab cluster tiles if RCL 5+ (targetRcl >= 6) so extensions don't claim them
-    const labCluster = targetRcl >= 6 ? this.ensureLabCluster(spawn) : this.room.memory.labCluster;
-    if (labCluster) {
-      for (const [dx, dy] of LAB_STAMP_OFFSETS) {
-        reserved.add((labCluster.y + dy) * 50 + (labCluster.x + dx));
-      }
-    }
-
-    // 3. Checkerboard structures in exact build order: Extensions -> Towers -> Storage
+    // 2. Checkerboard structures in exact build order: Extensions -> Towers -> Storage
     const candidates = this.getCheckerboardCandidates(spawn, reserved);
     let candIdx = 0;
     const takeCheckerboard = (type: BuildableStructureConstant, maxAllowed: number): void => {
@@ -517,15 +601,26 @@ export class RoomPlanner {
     if (targetRcl >= 3) {
       takeCheckerboard(STRUCTURE_TOWER, CONTROLLER_STRUCTURES[STRUCTURE_TOWER][targetRcl]);
     }
-    if (targetRcl >= 4) {
-      takeCheckerboard(STRUCTURE_STORAGE, CONTROLLER_STRUCTURES[STRUCTURE_STORAGE][targetRcl]);
+    if (targetRcl >= 4 && countOf(STRUCTURE_STORAGE) === 0) {
+      const storPos =
+        (basePlan?.storage && this.isBuildableTile(basePlan.storage.x, basePlan.storage.y, false)
+          ? basePlan.storage
+          : null) ?? (candIdx < candidates.length ? candidates[candIdx++] : null);
+      if (storPos) {
+        items.push({ type: STRUCTURE_STORAGE, x: storPos.x, y: storPos.y });
+        reserved.add(storPos.y * 50 + storPos.x);
+      }
     }
     if (targetRcl >= 6) {
       if (countOf(STRUCTURE_TERMINAL) === 0) {
         const termPos =
+          (basePlan?.terminal && this.isBuildableTile(basePlan.terminal.x, basePlan.terminal.y, false)
+            ? basePlan.terminal
+            : null) ??
           (this.room.storage
             ? this.findNearbyBuildableTile(this.room.storage.pos, 2, spawn.pos, reserved)
-            : null) ?? (candIdx < candidates.length ? candidates[candIdx++] : null);
+            : null) ??
+          (candIdx < candidates.length ? candidates[candIdx++] : null);
         if (termPos) {
           items.push({ type: STRUCTURE_TERMINAL, x: termPos.x, y: termPos.y });
           reserved.add(termPos.y * 50 + termPos.x);
@@ -537,6 +632,7 @@ export class RoomPlanner {
           items.push({ type: STRUCTURE_EXTRACTOR, x: minerals[0].pos.x, y: minerals[0].pos.y });
         }
       }
+      const labCluster = this.room.memory.labCluster;
       if (labCluster) {
         const maxLabs = CONTROLLER_STRUCTURES[STRUCTURE_LAB][targetRcl];
         let labsRemaining = maxLabs - countOf(STRUCTURE_LAB);
@@ -589,12 +685,16 @@ export class RoomPlanner {
       return sites;
     }
 
+    const basePlan = this.room.memory.basePlan;
     const hasLinkNear = (pos: RoomPosition, range: number): boolean =>
       existingLinks.some(l => l.pos.inRangeTo(pos, range)) || existingSites.some(s => s.pos.inRangeTo(pos, range));
 
     // 1. Controller Link (within range 2 of controller, near spawn direction)
     if (remaining > 0 && sites < MAX_CONCURRENT_SITES && !hasLinkNear(controller.pos, 3)) {
-      const pos = this.findNearbyBuildableTile(controller.pos, 2, spawn.pos);
+      const pos =
+        (basePlan?.controllerLink && this.isBuildableTile(basePlan.controllerLink.x, basePlan.controllerLink.y, false)
+          ? basePlan.controllerLink
+          : null) ?? this.findNearbyBuildableTile(controller.pos, 2, spawn.pos);
       if (pos && this.room.createConstructionSite(pos.x, pos.y, STRUCTURE_LINK) === OK) {
         remaining -= 1;
         sites += 1;
@@ -604,6 +704,9 @@ export class RoomPlanner {
     // 2. Storage Link (prefer range 1 adjacent to storage for zero-walk hauler transfers, fallback to range 2)
     if (remaining > 0 && sites < MAX_CONCURRENT_SITES && this.room.storage && !hasLinkNear(this.room.storage.pos, 2)) {
       const pos =
+        (basePlan?.storageLink && this.isBuildableTile(basePlan.storageLink.x, basePlan.storageLink.y, false)
+          ? basePlan.storageLink
+          : null) ??
         this.findNearbyBuildableTile(this.room.storage.pos, 1, spawn.pos) ??
         this.findNearbyBuildableTile(this.room.storage.pos, 2, spawn.pos);
       if (pos && this.room.createConstructionSite(pos.x, pos.y, STRUCTURE_LINK) === OK) {
@@ -622,11 +725,14 @@ export class RoomPlanner {
       if (hasLinkNear(source.pos, 2)) {
         continue;
       }
+      const plannedSrc = basePlan?.sourceLinks?.find(sl => sl.sourceId === source.id);
       const containers = source.pos.findInRange<StructureContainer>(FIND_STRUCTURES, 1, {
         filter: (s): s is StructureContainer => s.structureType === STRUCTURE_CONTAINER
       });
       const anchor = containers.length > 0 ? containers[0].pos : source.pos;
-      const pos = this.findNearbyBuildableTile(anchor, 1, spawn.pos);
+      const pos =
+        (plannedSrc && this.isBuildableTile(plannedSrc.x, plannedSrc.y, false) ? plannedSrc : null) ??
+        this.findNearbyBuildableTile(anchor, 1, spawn.pos);
       if (pos && this.room.createConstructionSite(pos.x, pos.y, STRUCTURE_LINK) === OK) {
         remaining -= 1;
         sites += 1;
@@ -647,10 +753,17 @@ export class RoomPlanner {
       return activeSites;
     }
 
-    const labKeys = this.getLabClusterKeys();
+    const planned = this.room.memory.basePlan?.terminal;
+    if (planned && this.isBuildableTile(planned.x, planned.y, false)) {
+      if (this.room.createConstructionSite(planned.x, planned.y, STRUCTURE_TERMINAL) === OK) {
+        return activeSites + 1;
+      }
+    }
+
+    const reservedKeys = this.getReservedBaseKeys();
     const pos =
-      (this.room.storage ? this.findNearbyBuildableTile(this.room.storage.pos, 2, spawn.pos, labKeys) : null) ??
-      this.getCheckerboardCandidates(spawn, labKeys)[0];
+      (this.room.storage ? this.findNearbyBuildableTile(this.room.storage.pos, 2, spawn.pos, reservedKeys) : null) ??
+      this.getCheckerboardCandidates(spawn, reservedKeys)[0];
     if (pos && this.room.createConstructionSite(pos.x, pos.y, STRUCTURE_TERMINAL) === OK) {
       return activeSites + 1;
     }
@@ -678,8 +791,33 @@ export class RoomPlanner {
     return activeSites;
   }
 
-  private getLabClusterKeys(): Set<number> {
+  private getBasePlanKeys(): Set<number> {
     const keys = new Set<number>();
+    const bp = this.room.memory.basePlan;
+    if (bp) {
+      if (bp.storage) {
+        keys.add(bp.storage.y * 50 + bp.storage.x);
+      }
+      if (bp.storageLink) {
+        keys.add(bp.storageLink.y * 50 + bp.storageLink.x);
+      }
+      if (bp.terminal) {
+        keys.add(bp.terminal.y * 50 + bp.terminal.x);
+      }
+      if (bp.controllerLink) {
+        keys.add(bp.controllerLink.y * 50 + bp.controllerLink.x);
+      }
+      if (bp.sourceLinks) {
+        for (const sl of bp.sourceLinks) {
+          keys.add(sl.y * 50 + sl.x);
+        }
+      }
+    }
+    return keys;
+  }
+
+  private getReservedBaseKeys(): Set<number> {
+    const keys = this.getBasePlanKeys();
     const cluster = this.room.memory.labCluster;
     if (cluster) {
       for (const [dx, dy] of LAB_STAMP_OFFSETS) {
@@ -687,6 +825,147 @@ export class RoomPlanner {
       }
     }
     return keys;
+  }
+
+  /**
+   * Computes and persists the full upfront base blueprint at RCL 1+:
+   * tight Storage + Storage Link + Terminal hub near Spawn, Controller Link, Source Links,
+   * and the compact 10-Lab cluster right next to the Storage/Terminal hub.
+   */
+  private ensureBasePlan(spawn: StructureSpawn, controller: StructureController): RoomBasePlan {
+    const existing = this.room.memory.basePlan;
+    if (existing) {
+      this.ensureLabCluster(spawn);
+      return existing;
+    }
+
+    const plan: RoomBasePlan = {};
+    const taken = new Set<number>();
+
+    // 1. Storage: lock to existing Storage if already built, otherwise pick the best open hub tile near Spawn
+    //    that has space for both an adjacent Storage Link (range 1) and a nearby Terminal (range 1-2)
+    let storagePos: RoomPosition | null = null;
+    if (this.room.storage) {
+      storagePos = this.room.storage.pos;
+      plan.storage = { x: storagePos.x, y: storagePos.y };
+      taken.add(storagePos.y * 50 + storagePos.x);
+    } else {
+      const candidates = this.getCheckerboardCandidates(spawn);
+      for (const cand of candidates) {
+        const candPos = new RoomPosition(cand.x, cand.y, this.room.name);
+        const tempTaken = new Set<number>([cand.y * 50 + cand.x]);
+        const linkSpot = this.findNearbyBuildableTile(candPos, 1, spawn.pos, tempTaken);
+        if (!linkSpot) {
+          continue;
+        }
+        tempTaken.add(linkSpot.y * 50 + linkSpot.x);
+        const termSpot =
+          this.findNearbyBuildableTile(candPos, 1, spawn.pos, tempTaken) ??
+          this.findNearbyBuildableTile(candPos, 2, spawn.pos, tempTaken);
+        if (!termSpot) {
+          continue;
+        }
+        storagePos = candPos;
+        plan.storage = { x: candPos.x, y: candPos.y };
+        plan.storageLink = { x: linkSpot.x, y: linkSpot.y };
+        plan.terminal = { x: termSpot.x, y: termSpot.y };
+        taken.add(candPos.y * 50 + candPos.x);
+        taken.add(linkSpot.y * 50 + linkSpot.x);
+        taken.add(termSpot.y * 50 + termSpot.x);
+        break;
+      }
+      if (!storagePos && candidates.length > 0) {
+        storagePos = new RoomPosition(candidates[0].x, candidates[0].y, this.room.name);
+        plan.storage = { x: storagePos.x, y: storagePos.y };
+        taken.add(storagePos.y * 50 + storagePos.x);
+      }
+    }
+
+    // 2. Storage Link & Terminal (if Storage was already built or fallback needed)
+    if (storagePos) {
+      if (!plan.storageLink) {
+        const existingStorageLink = this.room
+          .find(FIND_MY_STRUCTURES, { filter: s => s.structureType === STRUCTURE_LINK })
+          .find(l => l.pos.inRangeTo(storagePos as RoomPosition, 2));
+        if (existingStorageLink) {
+          plan.storageLink = { x: existingStorageLink.pos.x, y: existingStorageLink.pos.y };
+          taken.add(existingStorageLink.pos.y * 50 + existingStorageLink.pos.x);
+        } else {
+          const linkSpot =
+            this.findNearbyBuildableTile(storagePos, 1, spawn.pos, taken) ??
+            this.findNearbyBuildableTile(storagePos, 2, spawn.pos, taken);
+          if (linkSpot) {
+            plan.storageLink = { x: linkSpot.x, y: linkSpot.y };
+            taken.add(linkSpot.y * 50 + linkSpot.x);
+          }
+        }
+      }
+
+      if (!plan.terminal) {
+        if (this.room.terminal) {
+          plan.terminal = { x: this.room.terminal.pos.x, y: this.room.terminal.pos.y };
+          taken.add(this.room.terminal.pos.y * 50 + this.room.terminal.pos.x);
+        } else {
+          const termSpot =
+            this.findNearbyBuildableTile(storagePos, 1, spawn.pos, taken) ??
+            this.findNearbyBuildableTile(storagePos, 2, spawn.pos, taken) ??
+            this.getCheckerboardCandidates(spawn, taken)[0];
+          if (termSpot) {
+            plan.terminal = { x: termSpot.x, y: termSpot.y };
+            taken.add(termSpot.y * 50 + termSpot.x);
+          }
+        }
+      }
+    }
+
+    // 3. Controller Link (within range 2 of controller, toward spawn)
+    const existingCtrlLink = this.room
+      .find(FIND_MY_STRUCTURES, { filter: s => s.structureType === STRUCTURE_LINK })
+      .find(l => l.pos.inRangeTo(controller.pos, 3));
+    if (existingCtrlLink) {
+      plan.controllerLink = { x: existingCtrlLink.pos.x, y: existingCtrlLink.pos.y };
+      taken.add(existingCtrlLink.pos.y * 50 + existingCtrlLink.pos.x);
+    } else {
+      const ctrlSpot = this.findNearbyBuildableTile(controller.pos, 2, spawn.pos, taken);
+      if (ctrlSpot) {
+        plan.controllerLink = { x: ctrlSpot.x, y: ctrlSpot.y };
+        taken.add(ctrlSpot.y * 50 + ctrlSpot.x);
+      }
+    }
+
+    // 4. Source Links (sorted farthest from Storage first)
+    const refPos = storagePos ?? spawn.pos;
+    const sources = this.room.find(FIND_SOURCES).sort((a, b) => refPos.getRangeTo(b.pos) - refPos.getRangeTo(a.pos));
+    const sourceLinks: { x: number; y: number; sourceId: Id<Source> }[] = [];
+    for (const source of sources) {
+      const existingSrcLink = this.room
+        .find(FIND_MY_STRUCTURES, { filter: s => s.structureType === STRUCTURE_LINK })
+        .find(l => l.pos.inRangeTo(source.pos, 2));
+      if (existingSrcLink) {
+        sourceLinks.push({ sourceId: source.id, x: existingSrcLink.pos.x, y: existingSrcLink.pos.y });
+        taken.add(existingSrcLink.pos.y * 50 + existingSrcLink.pos.x);
+        continue;
+      }
+      const containers = source.pos.findInRange<StructureContainer>(FIND_STRUCTURES, 1, {
+        filter: (s): s is StructureContainer => s.structureType === STRUCTURE_CONTAINER
+      });
+      const anchor = containers.length > 0 ? containers[0].pos : source.pos;
+      const srcSpot = this.findNearbyBuildableTile(anchor, 1, spawn.pos, taken);
+      if (srcSpot) {
+        sourceLinks.push({ sourceId: source.id, x: srcSpot.x, y: srcSpot.y });
+        taken.add(srcSpot.y * 50 + srcSpot.x);
+      }
+    }
+    if (sourceLinks.length > 0) {
+      plan.sourceLinks = sourceLinks;
+    }
+
+    this.room.memory.basePlan = plan;
+
+    // 5. Immediately reserve the compact 4x4 10-Lab cluster next to the planned Storage/Terminal hub
+    this.ensureLabCluster(spawn);
+
+    return plan;
   }
 
   /**
@@ -705,8 +984,14 @@ export class RoomPlanner {
     const plannedWallKeys = new Set<number>(
       (this.room.memory.wallPlan?.tiles ?? []).map(t => t.y * 50 + t.x)
     );
+    const basePlanKeys = this.getBasePlanKeys();
 
-    const anchorPos = this.room.storage ? this.room.storage.pos : spawn.pos;
+    const plannedStor = this.room.memory.basePlan?.storage;
+    const anchorPos = this.room.storage
+      ? this.room.storage.pos
+      : plannedStor
+        ? new RoomPosition(plannedStor.x, plannedStor.y, this.room.name)
+        : spawn.pos;
 
     // Collect all tiles reachable from anchorPos without crossing planned walls (strictly inside base)
     const insideKeys = new Set<number>();
@@ -748,7 +1033,7 @@ export class RoomPlanner {
         const x = ox + dx;
         const y = oy + dy;
         const key = y * 50 + x;
-        if (!insideKeys.has(key) || plannedWallKeys.has(key)) {
+        if (!insideKeys.has(key) || plannedWallKeys.has(key) || basePlanKeys.has(key)) {
           return false;
         }
         if (!this.isBuildableTile(x, y, disallowRoad)) {
@@ -765,7 +1050,8 @@ export class RoomPlanner {
       for (const [dx, dy] of LAB_CORRIDOR_OFFSETS) {
         const x = ox + dx;
         const y = oy + dy;
-        if (terrain.get(x, y) === TERRAIN_MASK_WALL || plannedWallKeys.has(y * 50 + x)) {
+        const cKey = y * 50 + x;
+        if (terrain.get(x, y) === TERRAIN_MASK_WALL || plannedWallKeys.has(cKey) || basePlanKeys.has(cKey)) {
           return false;
         }
         const structs = this.room.lookForAt(LOOK_STRUCTURES, x, y);
@@ -880,7 +1166,7 @@ export class RoomPlanner {
   }
 
   private getReservedPlannedKeys(): Set<number> {
-    const keys = this.getLabClusterKeys();
+    const keys = this.getReservedBaseKeys();
     const items = this.room.memory.buildPreview?.items;
     if (items) {
       for (const item of items) {

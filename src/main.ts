@@ -1,7 +1,7 @@
 import { LabClusterAnchor, LabPlan } from "managers/LabManager";
+import { RoomBasePlan, RoomBuildPreview } from "managers/RoomPlanner";
 import { CreepRole } from "creeps/CreepJob";
 import { ErrorMapper } from "utils/ErrorMapper";
-import { RoomBuildPreview } from "managers/RoomPlanner";
 import { RoomWallPlan } from "managers/WallPlanner";
 import { WorldManager } from "managers/WorldManager";
 
@@ -54,6 +54,7 @@ declare global {
     lastPlannedTick?: number;
     remoteRooms?: Record<string, RemoteRoomIntel>;
     wallPlan?: RoomWallPlan;
+    basePlan?: RoomBasePlan;
     buildPreview?: RoomBuildPreview;
     showBuildPreview?: boolean;
     labCluster?: LabClusterAnchor;
@@ -68,6 +69,7 @@ declare global {
       expand: (roomName: string) => string;
       buildWalls: (roomName: string, enable?: boolean) => string;
       replanWalls: (roomName: string) => string;
+      replanBase: (roomName: string) => string;
       previewBuildings: (roomName: string, enable?: boolean) => string;
       raid: (roomName?: string) => string;
       liquidate: (enable?: boolean) => string;
@@ -153,6 +155,18 @@ global.liquidate = (enable = true): string => {
   return enable
     ? "Terminal liquidation ENABLED: selling all minerals, compounds, and surplus energy for credits."
     : "Terminal liquidation DISABLED.";
+};
+
+global.replanBase = (roomName: string): string => {
+  const mem = Memory.rooms?.[roomName];
+  if (!mem) {
+    return `No room memory found for ${roomName}.`;
+  }
+  delete mem.basePlan;
+  delete mem.labCluster;
+  delete mem.buildPreview;
+  delete mem.lastPlannedTick;
+  return `Cleared basePlan & labCluster for ${roomName}; it will recompute on the next tick.`;
 };
 
 // When compiling TS to JS and bundling with rollup, the line numbers and file names in error messages change
