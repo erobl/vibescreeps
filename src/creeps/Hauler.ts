@@ -70,13 +70,17 @@ export class Hauler extends CreepJob {
       }
     }
 
-    // Keep Terminal stocked with 10k energy for mineral sharing/trading once Storage has > 30k
+    // Keep Terminal stocked with energy for mineral sharing/trading (or full liquidation when Memory.liquidate is true)
     const terminal = this.creep.room.terminal;
+    const isLiquidating = typeof Memory !== "undefined" && Boolean(Memory.liquidate);
+    const storageEnergy = this.creep.room.storage ? this.creep.room.storage.store[RESOURCE_ENERGY] : 0;
+    const terminalTargetEnergy = isLiquidating ? 50000 : 10000;
+    const minStorageForTerminal = isLiquidating ? 0 : 30000;
     if (
       terminal &&
       this.creep.room.storage &&
-      this.creep.room.storage.store[RESOURCE_ENERGY] > 30000 &&
-      terminal.store[RESOURCE_ENERGY] < 10000 &&
+      storageEnergy > minStorageForTerminal &&
+      terminal.store[RESOURCE_ENERGY] < terminalTargetEnergy &&
       terminal.store.getFreeCapacity(RESOURCE_ENERGY) > 0
     ) {
       if (this.creep.transfer(terminal, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {
@@ -212,10 +216,19 @@ export class Hauler extends CreepJob {
       return;
     }
 
+    const liquidateNeedsEnergy = Boolean(
+      typeof Memory !== "undefined" &&
+      Memory.liquidate &&
+      this.creep.room.terminal &&
+      this.creep.room.terminal.store[RESOURCE_ENERGY] < 50000 &&
+      this.creep.room.terminal.store.getFreeCapacity(RESOURCE_ENERGY) > 0
+    );
     if (
       this.creep.room.storage &&
       this.creep.room.storage.store[RESOURCE_ENERGY] > 0 &&
-      (this.creep.room.energyAvailable < this.creep.room.energyCapacityAvailable || storageLinkNeedsEnergy)
+      (this.creep.room.energyAvailable < this.creep.room.energyCapacityAvailable ||
+        storageLinkNeedsEnergy ||
+        liquidateNeedsEnergy)
     ) {
       if (this.creep.withdraw(this.creep.room.storage, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {
         this.moveToTarget(this.creep.room.storage, "#ffaa00");

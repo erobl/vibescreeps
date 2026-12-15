@@ -12,6 +12,7 @@ declare global {
     defcon: number;
     roomqueue: string[];
     raidRoom?: string;
+    liquidate?: boolean;
     stats: Record<string, any>;
   }
 
@@ -69,6 +70,7 @@ declare global {
       replanWalls: (roomName: string) => string;
       previewBuildings: (roomName: string, enable?: boolean) => string;
       raid: (roomName?: string) => string;
+      liquidate: (enable?: boolean) => string;
       assignRemoteSources: (homeRoom: string, remoteRoom: string, sourceIds: Id<Source>[]) => string;
     }
   }
@@ -144,6 +146,13 @@ global.assignRemoteSources = (homeRoom: string, remoteRoom: string, sourceIds: I
         sources: sourceIds.length
       };
   return `${homeRoom} assigned ${sourceIds.length} source(s) in ${remoteRoom}.`;
+};
+
+global.liquidate = (enable = true): string => {
+  Memory.liquidate = enable;
+  return enable
+    ? "Terminal liquidation ENABLED: selling all minerals, compounds, and surplus energy for credits."
+    : "Terminal liquidation DISABLED.";
 };
 
 // When compiling TS to JS and bundling with rollup, the line numbers and file names in error messages change

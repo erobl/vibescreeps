@@ -34,13 +34,20 @@ export class TerminalManager {
   }
 
   public run(): void {
-    if (Game.time % TERMINAL_INTERVAL !== 0) {
+    const terminal = this.room.terminal;
+    const storage = this.room.storage;
+    if (!terminal || terminal.cooldown > 0) {
       return;
     }
 
-    const terminal = this.room.terminal;
-    const storage = this.room.storage;
-    if (!terminal || !storage || terminal.cooldown > 0) {
+    if (typeof Memory !== "undefined" && Memory.liquidate) {
+      if (Game.time % 10 === 0) {
+        this.liquidateAll(terminal);
+      }
+      return;
+    }
+
+    if (Game.time % TERMINAL_INTERVAL !== 0 || !storage) {
       return;
     }
 
@@ -53,6 +60,80 @@ export class TerminalManager {
     }
 
     this.sellExcessMinerals(terminal);
+  }
+
+  private liquidateAll(terminal: StructureTerminal): boolean {
+    if (!Game.market || !Game.market.getAllOrders) {
+      return false;
+    }
+
+    const terminalEnergy = terminal.store[RESOURCE_ENERGY] ?? 0;
+
+    // 1. Sell all non-energy resources (minerals & compounds) first
+    for (const resourceType in terminal.store) {
+      const res = resourceType as ResourceConstant;
+      if (res === RESOURCE_ENERGY) {
+        continue;
+      }
+      const stock = terminal.store[res] ?? 0;
+      if (stock <= 0) {
+        continue;
+      }
+
+      const orders = Game.market
+        .getAllOrders({ resourceType: res, type: ORDER_BUY })
+        .filter(o => o.roomName && o.amount > 0 && o.price > 0)
+        .sort((a, b) => b.price - a.price);
+
+      for (const order of orders) {
+        if (!order.roomName) {
+          continue;
+        }
+        let dealAmt = Math.min(stock, order.amount);
+        let txCost = Game.market.calcTransactionCost(dealAmt, this.room.name, order.roomName);
+        if (txCost > terminalEnergy && txCost > 0) {
+          dealAmt = Math.floor((dealAmt * terminalEnergy) / txCost);
+          if (dealAmt <= 0) {
+            continue;
+          }
+          txCost = Game.market.calcTransactionCost(dealAmt, this.room.name, order.roomName);
+        }
+        if (dealAmt > 0 && txCost <= terminalEnergy) {
+          if (Game.market.deal(order.id, dealAmt, this.room.name) === OK) {
+            return true;
+          }
+        }
+      }
+    }
+
+    // 2. Once non-energy resources are cleared, sell remaining energy above 500
+    if (terminalEnergy < 500) {
+      return false;
+    }
+    const energyOrders = Game.market
+      .getAllOrders({ resourceType: RESOURCE_ENERGY, type: ORDER_BUY })
+      .filter(o => o.roomName && o.amount > 0 && o.price > 0)
+      .sort((a, b) => b.price - a.price);
+
+    for (const order of energyOrders) {
+      if (!order.roomName) {
+        continue;
+      }
+      const unitCost = Game.market.calcTransactionCost(1000, this.room.name, order.roomName) / 1000;
+      const maxAffordable = Math.floor(terminalEnergy / (1 + unitCost));
+      const dealAmt = Math.min(maxAffordable, order.amount);
+      if (dealAmt < 100) {
+        continue;
+      }
+      const txCost = Game.market.calcTransactionCost(dealAmt, this.room.name, order.roomName);
+      if (dealAmt + txCost <= terminalEnergy) {
+        if (Game.market.deal(order.id, dealAmt, this.room.name) === OK) {
+          return true;
+        }
+      }
+    }
+
+    return false;
   }
 
   private balanceEnergy(terminal: StructureTerminal, storage: StructureStorage): boolean {
