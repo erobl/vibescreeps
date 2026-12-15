@@ -70,12 +70,12 @@ export class Hauler extends CreepJob {
       }
     }
 
-    // Keep Terminal stocked with 10k energy for inter-room balancing once Storage has a healthy buffer
+    // Keep Terminal stocked with 10k energy for mineral sharing/trading once Storage has > 30k
     const terminal = this.creep.room.terminal;
     if (
       terminal &&
       this.creep.room.storage &&
-      this.creep.room.storage.store[RESOURCE_ENERGY] > 80000 &&
+      this.creep.room.storage.store[RESOURCE_ENERGY] > 30000 &&
       terminal.store[RESOURCE_ENERGY] < 10000 &&
       terminal.store.getFreeCapacity(RESOURCE_ENERGY) > 0
     ) {
