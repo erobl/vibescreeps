@@ -986,6 +986,19 @@ export class RoomPlanner {
     );
     const basePlanKeys = this.getBasePlanKeys();
 
+    // Never place the 4x4 lab cluster across main Spawn <-> Controller or Spawn <-> Source corridors
+    const corePathKeys = new Set<number>([spawn.pos.y * 50 + spawn.pos.x]);
+    const pathTargets: RoomPosition[] = sources.map(s => s.pos);
+    if (controller) {
+      pathTargets.push(controller.pos);
+    }
+    for (const targetPos of pathTargets) {
+      const path = spawn.pos.findPathTo(targetPos, { ignoreCreeps: true, range: 1 });
+      for (const step of path) {
+        corePathKeys.add(step.y * 50 + step.x);
+      }
+    }
+
     const plannedStor = this.room.memory.basePlan?.storage;
     const anchorPos = this.room.storage
       ? this.room.storage.pos
@@ -1025,7 +1038,7 @@ export class RoomPlanner {
       }
     }
 
-    const isValidAnchor = (ox: number, oy: number, disallowRoad: boolean): boolean => {
+    const isValidAnchor = (ox: number, oy: number, disallowRoad: boolean, avoidCorePaths: boolean): boolean => {
       if (ox < 3 || ox > 43 || oy < 3 || oy > 43) {
         return false;
       }
@@ -1034,6 +1047,9 @@ export class RoomPlanner {
         const y = oy + dy;
         const key = y * 50 + x;
         if (!insideKeys.has(key) || plannedWallKeys.has(key) || basePlanKeys.has(key)) {
+          return false;
+        }
+        if (avoidCorePaths && corePathKeys.has(key)) {
           return false;
         }
         if (!this.isBuildableTile(x, y, disallowRoad)) {
@@ -1062,12 +1078,12 @@ export class RoomPlanner {
       return true;
     };
 
-    const search = (disallowRoad: boolean): LabClusterAnchor | undefined => {
+    const search = (disallowRoad: boolean, avoidCorePaths: boolean): LabClusterAnchor | undefined => {
       let best: LabClusterAnchor | undefined;
       let bestScore = Number.MAX_SAFE_INTEGER;
       for (let oy = 3; oy <= 43; oy++) {
         for (let ox = 3; ox <= 43; ox++) {
-          if (!isValidAnchor(ox, oy, disallowRoad)) {
+          if (!isValidAnchor(ox, oy, disallowRoad, avoidCorePaths)) {
             continue;
           }
           const cx = ox + 1.5;
@@ -1084,7 +1100,7 @@ export class RoomPlanner {
       return best;
     };
 
-    const chosen = search(true) ?? search(false);
+    const chosen = search(true, true) ?? search(false, true) ?? search(true, false) ?? search(false, false);
     if (chosen) {
       this.room.memory.labCluster = chosen;
     }
