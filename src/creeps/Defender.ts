@@ -126,6 +126,30 @@ export class Defender extends CreepJob {
       }
     }
 
+    // Home-room rampart-hugging: stand under the rampart closest to the hostile so we take 0 damage while attacking
+    if (!this.creep.memory.targetRoom && this.creep.room.controller && this.creep.room.controller.my) {
+      const ramparts = this.creep.room.find<StructureRampart>(FIND_MY_STRUCTURES, {
+        filter: (s): s is StructureRampart => s.structureType === STRUCTURE_RAMPART
+      });
+      if (ramparts.length > 0) {
+        const spawns = this.creep.room.find(FIND_MY_SPAWNS);
+        const anchor = spawns.length > 0 ? spawns[0].pos : this.creep.room.controller.pos;
+        const bestRampart = target.pos.findClosestByRange(ramparts);
+        if (bestRampart) {
+          const hostileOutside = target.pos.getRangeTo(anchor) >= bestRampart.pos.getRangeTo(anchor);
+          if (hostileOutside) {
+            if (hasAttack && range <= 1) {
+              this.creep.attack(target);
+            }
+            if (!this.creep.pos.isEqualTo(bestRampart.pos)) {
+              this.creep.moveTo(bestRampart.pos, { maxRooms: 1, reusePath: 2, visualizePathStyle: { stroke: "#ff0000" } });
+            }
+            return;
+          }
+        }
+      }
+    }
+
     if (hasAttack) {
       if (this.creep.attack(target) === ERR_NOT_IN_RANGE) {
         this.creep.moveTo(target, { maxRooms: 1, reusePath: 2, visualizePathStyle: { stroke: "#ff0000" } });

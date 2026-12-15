@@ -1,6 +1,8 @@
 import { CreepJob } from "creeps/CreepJob";
 import { RoomCache } from "utils/RoomCache";
-import { WALL_REPAIR_CAP } from "managers/RoomManager";
+import { getWallRepairTarget } from "managers/RoomManager";
+
+const FORTIFY_BAND_STEP = 100000;
 
 export class Builder extends CreepJob {
   public run(): void {
@@ -16,6 +18,17 @@ export class Builder extends CreepJob {
     }
 
     const cache = RoomCache.get(this.creep.room);
+
+    // During active siege (DEFCON >= 1), actively repair threatened walls/ramparts ahead of normal building
+    if ((this.creep.room.memory.defcon ?? 0) >= 1 && cache.hostiles.length > 0) {
+      const siegeWall = this.findSiegeWall(cache.structures, cache.hostiles);
+      if (siegeWall) {
+        if (this.creep.repair(siegeWall) === ERR_NOT_IN_RANGE) {
+          this.moveToTarget(siegeWall, "#ff5500", 3);
+        }
+        return;
+      }
+    }
 
     const site = this.findPrioritySite(
       cache.constructionSites,
@@ -48,7 +61,7 @@ export class Builder extends CreepJob {
       }
     }
 
-    // Fallback 2: fortify walls & ramparts up to WALL_REPAIR_CAP (100 HP/energy vs 20-80 for towers)
+    // Fallback 2: fortify walls & ramparts evenly in 100k bands up to getWallRepairTarget() (100 HP/energy)
     const wallTarget = this.findWallToFortify(cache.structures);
     if (wallTarget) {
       if (this.creep.repair(wallTarget) === ERR_NOT_IN_RANGE) {
@@ -61,27 +74,64 @@ export class Builder extends CreepJob {
     this.upgradeController();
   }
 
+  private findSiegeWall(structures: Structure[], hostiles: Creep[]): Structure | null {
+    const walls = structures.filter(
+      s =>
+        (s.structureType === STRUCTURE_WALL || s.structureType === STRUCTURE_RAMPART) &&
+        s.hits !== undefined &&
+        s.hitsMax !== undefined &&
+        s.hits < s.hitsMax
+    );
+    if (walls.length === 0) {
+      return null;
+    }
+
+    // Prefer walls/ramparts within range 4 of a hostile, sorted by lowest HP
+    const threatened = walls.filter(w => hostiles.some(h => h.pos.inRangeTo(w.pos, 4)));
+    const pool = threatened.length > 0 ? threatened : walls;
+    pool.sort((a, b) => a.hits - b.hits);
+    return pool[0];
+  }
+
   private findWallToFortify(structures: Structure[]): Structure | null {
+    const targetCap = getWallRepairTarget(this.creep.room);
+    const lowWalls = structures.filter(
+      s =>
+        (s.structureType === STRUCTURE_WALL || s.structureType === STRUCTURE_RAMPART) &&
+        s.hits !== undefined &&
+        s.hitsMax !== undefined &&
+        s.hits < Math.min(s.hitsMax, targetCap)
+    );
+    if (lowWalls.length === 0) {
+      delete this.creep.memory.repairTargetId;
+      return null;
+    }
+
+    // Raise perimeter evenly in 100k HP bands so no single wall lags behind as a weak link
+    let minHits = lowWalls[0].hits;
+    for (let i = 1; i < lowWalls.length; i++) {
+      if (lowWalls[i].hits < minHits) {
+        minHits = lowWalls[i].hits;
+      }
+    }
+    const bandCeiling = Math.min(
+      targetCap,
+      Math.max(50000, Math.ceil((minHits + 1) / FORTIFY_BAND_STEP) * FORTIFY_BAND_STEP)
+    );
+
     if (this.creep.memory.repairTargetId) {
       const locked = Game.getObjectById(this.creep.memory.repairTargetId);
       if (
         locked &&
         locked.room.name === this.creep.room.name &&
         (locked.structureType === STRUCTURE_WALL || locked.structureType === STRUCTURE_RAMPART) &&
-        locked.hits < Math.min(locked.hitsMax, WALL_REPAIR_CAP)
+        locked.hits !== undefined &&
+        locked.hitsMax !== undefined &&
+        locked.hits < Math.min(locked.hitsMax, bandCeiling)
       ) {
         return locked;
       }
       delete this.creep.memory.repairTargetId;
-    }
-
-    const lowWalls = structures.filter(
-      s =>
-        (s.structureType === STRUCTURE_WALL || s.structureType === STRUCTURE_RAMPART) &&
-        s.hits < Math.min(s.hitsMax, WALL_REPAIR_CAP)
-    );
-    if (lowWalls.length === 0) {
-      return null;
     }
 
     lowWalls.sort((a, b) => {

@@ -1,6 +1,7 @@
 import { CreepRole } from "creeps/CreepJob";
 import { LinkManager } from "managers/LinkManager";
 import { RoomCache } from "utils/RoomCache";
+import { getWallRepairTarget } from "managers/RoomManager";
 
 export interface RoleTargets {
   harvester: number;
@@ -237,13 +238,32 @@ export class SpawnManager {
       cache.structures.some(
         s => s.structureType !== STRUCTURE_WALL && s.structureType !== STRUCTURE_RAMPART && s.hits < s.hitsMax * 0.65
       );
-    const builderTarget = hasConstructionSites
-      ? sourceContainers.length === 0
-        ? 4
-        : 2
-      : needsPreTowerRepair
-        ? 1
-        : 0;
+    const wallTarget = getWallRepairTarget(this.room);
+    const wallsNeedFortify =
+      storageEnergy >= 100000 &&
+      cache.structures.some(
+        s =>
+          (s.structureType === STRUCTURE_WALL || s.structureType === STRUCTURE_RAMPART) &&
+          s.hits !== undefined &&
+          s.hitsMax !== undefined &&
+          s.hits < Math.min(s.hitsMax, wallTarget * 0.9)
+      );
+    const underSiegeWithWalls =
+      (this.room.memory.defcon ?? 0) >= 1 &&
+      cache.structures.some(
+        s => (s.structureType === STRUCTURE_WALL || s.structureType === STRUCTURE_RAMPART) && s.hits !== undefined
+      );
+
+    let builderTarget = 0;
+    if (hasConstructionSites) {
+      builderTarget = sourceContainers.length === 0 ? 4 : 2;
+    } else if (underSiegeWithWalls) {
+      builderTarget = 1;
+    } else if (wallsNeedFortify) {
+      builderTarget = storageEnergy >= 400000 ? 2 : 1;
+    } else if (needsPreTowerRepair) {
+      builderTarget = 1;
+    }
 
     // Spawn 1 MineralHarvester at RCL 6+ when an Extractor is built, mineral is available, and Storage/Terminal has room
     let mineralHarvesterTarget = 0;
@@ -257,9 +277,17 @@ export class SpawnManager {
       }
     }
 
-    // Spawn defenders when hostiles are present and no active tower with energy can handle them
+    // Spawn defenders when hostiles appear and either towers are offline OR it's a serious threat (player creep, healer, or >= 2 hostiles)
     const activeTowers = cache.towers.filter(s => s.store[RESOURCE_ENERGY] >= 10);
-    const defenderTarget = cache.hostiles.length > 0 && activeTowers.length === 0 ? Math.min(2, cache.hostiles.length) : 0;
+    const seriousHostiles = cache.hostiles.some(
+      h =>
+        (h.owner && h.owner.username !== "Invader") ||
+        h.getActiveBodyparts(HEAL) > 0
+    );
+    const defenderTarget =
+      cache.hostiles.length > 0 && (activeTowers.length === 0 || seriousHostiles || cache.hostiles.length >= 2)
+        ? Math.min(2, Math.max(1, cache.hostiles.length))
+        : 0;
 
     return {
       builder: builderTarget,

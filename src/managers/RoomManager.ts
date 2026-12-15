@@ -9,6 +9,106 @@ import { WallPlanner } from "managers/WallPlanner";
 export const WALL_REPAIR_CAP = 50000;
 export const TOWER_WALL_EMERGENCY_CAP = 5000;
 
+/**
+ * Dynamic wall & rampart HP target scaled by RCL and Storage energy reserves.
+ * Builders fortify cheaply at 100 HP/energy; towers stay capped at 5k-50k maintenance.
+ */
+export function getWallRepairTarget(room: Room): number {
+  const rcl = room.controller ? room.controller.level : 0;
+  const storageEnergy = room.storage ? room.storage.store[RESOURCE_ENERGY] : 0;
+
+  if (rcl < 5 || storageEnergy < 50000) {
+    return WALL_REPAIR_CAP;
+  }
+  if (rcl === 5) {
+    if (storageEnergy >= 400000) {
+      return 1000000;
+    }
+    if (storageEnergy >= 150000) {
+      return 500000;
+    }
+    return 200000;
+  }
+  if (rcl === 6) {
+    if (storageEnergy >= 400000) {
+      return 2000000;
+    }
+    if (storageEnergy >= 150000) {
+      return 1000000;
+    }
+    return 300000;
+  }
+  // RCL 7-8
+  if (storageEnergy >= 400000) {
+    return 5000000;
+  }
+  if (storageEnergy >= 150000) {
+    return 3000000;
+  }
+  return 1000000;
+}
+
+function towerDamageAtRange(range: number): number {
+  if (range <= 5) {
+    return 600;
+  }
+  if (range >= 20) {
+    return 150;
+  }
+  return 600 - (range - 5) * 30;
+}
+
+/**
+ * Selects a single priority hostile for ALL room towers to focus-fire simultaneously.
+ * Scores each hostile by net DPS (combined tower damage minus nearby hostile healing),
+ * favoring killable targets, healers, and lowest remaining HP.
+ */
+export function pickTowerFocusTarget(towers: StructureTower[], hostiles: Creep[]): Creep | null {
+  if (hostiles.length === 0) {
+    return null;
+  }
+  const activeTowers = towers.filter(t => t.store[RESOURCE_ENERGY] >= 10);
+  if (activeTowers.length === 0) {
+    return null;
+  }
+
+  let bestTarget = hostiles[0];
+  let bestScore = -Number.MAX_SAFE_INTEGER;
+
+  for (const h of hostiles) {
+    let totalDps = 0;
+    for (const t of activeTowers) {
+      totalDps += towerDamageAtRange(t.pos.getRangeTo(h));
+    }
+
+    // Estimate incoming healing on this hostile from itself and nearby enemy healers
+    let estHeal = 0;
+    for (const other of hostiles) {
+      const dist = other.pos.getRangeTo(h);
+      if (dist > 3) {
+        continue;
+      }
+      const perPart = dist <= 1 ? 12 : 4;
+      for (const part of other.body) {
+        if (part.type === HEAL && part.hits > 0) {
+          const mult = part.boost === "XLHO2" ? 4 : part.boost === "LHO2" ? 3 : part.boost === "LO" ? 2 : 1;
+          estHeal += perPart * mult;
+        }
+      }
+    }
+
+    const netDps = totalDps - estHeal;
+    const isHealer = h.body.some(p => p.type === HEAL && p.hits > 0) ? 1 : 0;
+    const score = (netDps > 0 ? 100000 + netDps * 10 : netDps) + isHealer * 500 - h.hits * 0.01;
+    if (score > bestScore) {
+      bestScore = score;
+      bestTarget = h;
+    }
+  }
+
+  return bestTarget;
+}
+
 export class RoomManager {
   private room: Room;
   private spawnManager: SpawnManager;
@@ -137,17 +237,15 @@ export class RoomManager {
 
     const hostiles = cache.hostiles;
     const injuredCreeps = cache.myCreeps.filter(c => c.hits < c.hitsMax);
+    const focusTarget = pickTowerFocusTarget(towers, hostiles);
 
     const hasBuilders = cache.myCreeps.some(c => c.memory.role === "builder");
     const wallCap = hasBuilders ? TOWER_WALL_EMERGENCY_CAP : WALL_REPAIR_CAP;
 
     for (const tower of towers) {
-      if (hostiles.length > 0) {
-        const closestHostile = tower.pos.findClosestByRange(hostiles);
-        if (closestHostile) {
-          tower.attack(closestHostile);
-          continue;
-        }
+      if (focusTarget) {
+        tower.attack(focusTarget);
+        continue;
       }
 
       if (injuredCreeps.length > 0) {
@@ -163,6 +261,8 @@ export class RoomManager {
         const criticalWalls = cache.structures.filter(
           s =>
             (s.structureType === STRUCTURE_WALL || s.structureType === STRUCTURE_RAMPART) &&
+            s.hits !== undefined &&
+            s.hitsMax !== undefined &&
             s.hits < Math.min(s.hitsMax, TOWER_WALL_EMERGENCY_CAP)
         );
         if (criticalWalls.length > 0) {
@@ -186,6 +286,8 @@ export class RoomManager {
           const lowWalls = cache.structures.filter(
             s =>
               (s.structureType === STRUCTURE_WALL || s.structureType === STRUCTURE_RAMPART) &&
+              s.hits !== undefined &&
+              s.hitsMax !== undefined &&
               s.hits < Math.min(s.hitsMax, wallCap)
           );
           if (lowWalls.length > 0) {
