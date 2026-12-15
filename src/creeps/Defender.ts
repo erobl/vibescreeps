@@ -5,7 +5,15 @@ export class Defender extends CreepJob {
     const targetRoom = this.creep.memory.targetRoom;
     const isRaid = Boolean(targetRoom && Memory.raidRoom === targetRoom);
 
-    if (targetRoom && this.creep.room.name !== targetRoom) {
+    // If our home room is currently under attack, defend it instead of leaving for a remote room
+    if (
+      targetRoom &&
+      !isRaid &&
+      this.creep.room.name === this.creep.memory.room &&
+      this.creep.room.find(FIND_HOSTILE_CREEPS).length > 0
+    ) {
+      delete this.creep.memory.targetRoom;
+    } else if (targetRoom && this.creep.room.name !== targetRoom) {
       this.moveToTarget(new RoomPosition(25, 25, targetRoom), "#ff0000", 20);
       return;
     }
@@ -126,26 +134,23 @@ export class Defender extends CreepJob {
       }
     }
 
-    // Home-room rampart-hugging: stand under the rampart closest to the hostile so we take 0 damage while attacking
+    // Home-room rampart-hugging: only stand under a rampart if we can actually hit the hostile from it
     if (!this.creep.memory.targetRoom && this.creep.room.controller && this.creep.room.controller.my) {
+      const attackRange = hasRanged ? 3 : 1;
       const ramparts = this.creep.room.find<StructureRampart>(FIND_MY_STRUCTURES, {
-        filter: (s): s is StructureRampart => s.structureType === STRUCTURE_RAMPART
+        filter: (s): s is StructureRampart =>
+          s.structureType === STRUCTURE_RAMPART && target.pos.inRangeTo(s.pos, attackRange)
       });
       if (ramparts.length > 0) {
-        const spawns = this.creep.room.find(FIND_MY_SPAWNS);
-        const anchor = spawns.length > 0 ? spawns[0].pos : this.creep.room.controller.pos;
-        const bestRampart = target.pos.findClosestByRange(ramparts);
+        const bestRampart = this.creep.pos.findClosestByRange(ramparts);
         if (bestRampart) {
-          const hostileOutside = target.pos.getRangeTo(anchor) >= bestRampart.pos.getRangeTo(anchor);
-          if (hostileOutside) {
-            if (hasAttack && range <= 1) {
-              this.creep.attack(target);
-            }
-            if (!this.creep.pos.isEqualTo(bestRampart.pos)) {
-              this.creep.moveTo(bestRampart.pos, { maxRooms: 1, reusePath: 2, visualizePathStyle: { stroke: "#ff0000" } });
-            }
-            return;
+          if (hasAttack && range <= 1) {
+            this.creep.attack(target);
           }
+          if (!this.creep.pos.isEqualTo(bestRampart.pos)) {
+            this.creep.moveTo(bestRampart.pos, { maxRooms: 1, reusePath: 2, visualizePathStyle: { stroke: "#ff0000" } });
+          }
+          return;
         }
       }
     }
