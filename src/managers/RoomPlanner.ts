@@ -816,12 +816,17 @@ export class RoomPlanner {
     return keys;
   }
 
-  private getReservedBaseKeys(): Set<number> {
+  private getReservedBaseKeys(includeLabCorridor = true): Set<number> {
     const keys = this.getBasePlanKeys();
     const cluster = this.room.memory.labCluster;
     if (cluster) {
       for (const [dx, dy] of LAB_STAMP_OFFSETS) {
         keys.add((cluster.y + dy) * 50 + (cluster.x + dx));
+      }
+      if (includeLabCorridor) {
+        for (const [dx, dy] of LAB_CORRIDOR_OFFSETS) {
+          keys.add((cluster.y + dy) * 50 + (cluster.x + dx));
+        }
       }
     }
     return keys;
@@ -974,7 +979,24 @@ export class RoomPlanner {
   private ensureLabCluster(spawn: StructureSpawn): LabClusterAnchor | undefined {
     const existing = this.room.memory.labCluster;
     if (existing) {
-      return existing;
+      const hasAnyBuiltLab = this.room.find(FIND_MY_STRUCTURES, { filter: s => s.structureType === STRUCTURE_LAB }).length > 0;
+      if (hasAnyBuiltLab) {
+        return existing;
+      }
+      const corridorBlocked = LAB_CORRIDOR_OFFSETS.some(([dx, dy]) =>
+        this.room
+          .lookForAt(LOOK_STRUCTURES, existing.x + dx, existing.y + dy)
+          .some(s => s.structureType !== STRUCTURE_ROAD && s.structureType !== STRUCTURE_RAMPART)
+      );
+      const stampBlocked = LAB_STAMP_OFFSETS.some(([dx, dy]) =>
+        this.room
+          .lookForAt(LOOK_STRUCTURES, existing.x + dx, existing.y + dy)
+          .some(s => s.structureType !== STRUCTURE_ROAD && s.structureType !== STRUCTURE_RAMPART && s.structureType !== STRUCTURE_LAB)
+      );
+      if (!corridorBlocked && !stampBlocked) {
+        return existing;
+      }
+      delete this.room.memory.labCluster;
     }
 
     const terrain = this.room.getTerrain();
@@ -1182,7 +1204,7 @@ export class RoomPlanner {
   }
 
   private getReservedPlannedKeys(): Set<number> {
-    const keys = this.getReservedBaseKeys();
+    const keys = this.getReservedBaseKeys(false);
     const items = this.room.memory.buildPreview?.items;
     if (items) {
       for (const item of items) {
