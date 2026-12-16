@@ -357,13 +357,21 @@ export class RoomPlanner {
       return activeSites;
     }
 
+    const reservedKeys = this.getReservedBaseKeys();
     const path = spawn.pos.findPathTo(controller.pos, { ignoreCreeps: true, range: 2 });
     if (path.length > 0) {
       const targetStep = path[path.length - 1];
-      if (this.isBuildableTile(targetStep.x, targetStep.y, false)) {
+      if (
+        !reservedKeys.has(targetStep.y * 50 + targetStep.x) &&
+        this.isBuildableTile(targetStep.x, targetStep.y, false)
+      ) {
         if (this.room.createConstructionSite(targetStep.x, targetStep.y, STRUCTURE_CONTAINER) === OK) {
           return activeSites + 1;
         }
+      }
+      const fallbackPos = this.findNearbyBuildableTile(controller.pos, 2, spawn.pos, reservedKeys);
+      if (fallbackPos && this.room.createConstructionSite(fallbackPos.x, fallbackPos.y, STRUCTURE_CONTAINER) === OK) {
+        return activeSites + 1;
       }
     }
 
@@ -840,6 +848,17 @@ export class RoomPlanner {
   private ensureBasePlan(spawn: StructureSpawn, controller: StructureController): RoomBasePlan {
     const existing = this.room.memory.basePlan;
     if (existing) {
+      if (existing.controllerLink) {
+        const blocked = this.room
+          .lookForAt(LOOK_STRUCTURES, existing.controllerLink.x, existing.controllerLink.y)
+          .some(s => s.structureType !== STRUCTURE_ROAD && s.structureType !== STRUCTURE_RAMPART && s.structureType !== STRUCTURE_LINK);
+        if (blocked) {
+          const replacement = this.findNearbyBuildableTile(controller.pos, 2, spawn.pos, this.getReservedBaseKeys());
+          if (replacement) {
+            existing.controllerLink = { x: replacement.x, y: replacement.y };
+          }
+        }
+      }
       this.ensureLabCluster(spawn);
       return existing;
     }
@@ -954,7 +973,11 @@ export class RoomPlanner {
       const containers = source.pos.findInRange<StructureContainer>(FIND_STRUCTURES, 1, {
         filter: (s): s is StructureContainer => s.structureType === STRUCTURE_CONTAINER
       });
-      const anchor = containers.length > 0 ? containers[0].pos : source.pos;
+      const containerPos = containers.length > 0 ? containers[0].pos : this.findAdjacentTileToward(source.pos, spawn.pos);
+      if (containerPos) {
+        taken.add(containerPos.y * 50 + containerPos.x);
+      }
+      const anchor = containerPos ?? source.pos;
       const srcSpot = this.findNearbyBuildableTile(anchor, 1, spawn.pos, taken);
       if (srcSpot) {
         sourceLinks.push({ sourceId: source.id, x: srcSpot.x, y: srcSpot.y });
