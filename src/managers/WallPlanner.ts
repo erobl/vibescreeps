@@ -342,8 +342,18 @@ export class WallPlanner {
         while (cur !== originKey && cur !== -1) {
           const cx = cur % 50;
           const cy = Math.floor(cur / 50);
-          if (grid[cur] === 1 && !isAdjacentToSink(cx, cy)) {
-            grid[cur] = 2;
+          for (let dx = -1; dx <= 1; dx++) {
+            for (let dy = -1; dy <= 1; dy++) {
+              const nx = cx + dx;
+              const ny = cy + dy;
+              if (nx < 2 || nx > 47 || ny < 2 || ny > 47) {
+                continue;
+              }
+              const nk = ny * 50 + nx;
+              if (grid[nk] === 1 && !isAdjacentToSink(nx, ny)) {
+                grid[nk] = 2;
+              }
+            }
           }
           cur = parent[cur];
         }
