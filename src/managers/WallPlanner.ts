@@ -320,6 +320,23 @@ export class WallPlanner {
       for (const seed of protectedSeeds) {
         let cur = seed.y * 50 + seed.x;
         if (parent[cur] === -1) {
+          // Sources, Controllers, and Minerals sit on TERRAIN_MASK_WALL tiles (grid === 0),
+          // so start the trace from any reachable walkable neighbor of the seed.
+          for (let dx = -1; dx <= 1 && parent[cur] === -1; dx++) {
+            for (let dy = -1; dy <= 1; dy++) {
+              const nx = seed.x + dx;
+              const ny = seed.y + dy;
+              if (nx >= 2 && nx <= 47 && ny >= 2 && ny <= 47) {
+                const nk = ny * 50 + nx;
+                if (parent[nk] !== -1) {
+                  cur = nk;
+                  break;
+                }
+              }
+            }
+          }
+        }
+        if (parent[cur] === -1) {
           continue;
         }
         while (cur !== originKey && cur !== -1) {
