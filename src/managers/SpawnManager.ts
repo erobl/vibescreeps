@@ -492,10 +492,20 @@ export class SpawnManager {
         return { role: "remoteHauler", targetRoom: remoteName };
       }
 
-      const anyReserverExists = Object.values(Game.creeps).some(
-        c => c.memory.role === "reserver" && c.memory.targetRoom === remoteName
+      const liveRemote = Game.rooms[remoteName];
+      const liveReservation = liveRemote?.controller?.reservation?.ticksToEnd;
+      const reservationTicks = liveReservation !== undefined ? liveReservation : intel.reservationTicks;
+
+      // Dynamically pre-spawn replacement reserver before the current one dies (spawn time + travel time)
+      const roomDist = Math.max(1, Game.map.getRoomLinearDistance(this.room.name, remoteName));
+      const reserverLeadTime = 18 + roomDist * 55;
+      const activeReserverExists = Object.values(Game.creeps).some(
+        c =>
+          c.memory.role === "reserver" &&
+          c.memory.targetRoom === remoteName &&
+          (c.spawning || c.ticksToLive === undefined || c.ticksToLive > reserverLeadTime)
       );
-      if (intel.reservationTicks < 2000 && !anyReserverExists) {
+      if (reservationTicks < 3500 && !activeReserverExists) {
         return { role: "reserver", targetRoom: remoteName };
       }
     }
