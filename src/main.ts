@@ -2,6 +2,7 @@ import { LabClusterAnchor, LabPlan } from "managers/LabManager";
 import { RoomBasePlan, RoomBuildPreview } from "managers/RoomPlanner";
 import { CreepRole } from "creeps/CreepJob";
 import { ErrorMapper } from "utils/ErrorMapper";
+import { MemHack } from "utils/MemHack";
 import { RoomWallPlan } from "managers/WallPlanner";
 import { WorldManager } from "managers/WorldManager";
 
@@ -172,6 +173,7 @@ global.replanBase = (roomName: string): string => {
 // When compiling TS to JS and bundling with rollup, the line numbers and file names in error messages change
 // This utility uses source maps to get the line numbers and file names of the original, TS source code
 export const loop = ErrorMapper.wrapLoop(() => {
+  MemHack.pretick();
   const worldManager = new WorldManager();
   worldManager.run();
 });

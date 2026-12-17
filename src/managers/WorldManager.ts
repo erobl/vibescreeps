@@ -59,6 +59,20 @@ export class WorldManager {
             delete allocation[name];
           }
         }
+      } else {
+        const cm = Memory.creeps[name] as unknown as Record<string, unknown> | undefined;
+        if (cm && typeof cm === "object") {
+          if ("_move" in cm) {
+            // eslint-disable-next-line no-underscore-dangle
+            delete cm._move;
+          }
+          if ("lastPos" in cm) {
+            delete cm.lastPos;
+          }
+          if ("stuckTicks" in cm) {
+            delete cm.stuckTicks;
+          }
+        }
       }
     }
 

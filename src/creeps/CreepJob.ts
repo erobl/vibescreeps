@@ -1,3 +1,4 @@
+import { PathCache } from "utils/PathCache";
 import { RoomCache } from "utils/RoomCache";
 
 export type CreepRole =
@@ -27,8 +28,8 @@ export abstract class CreepJob {
   public abstract run(): void;
 
   /**
-   * Moves toward a target with lightweight stuck detection:
-   * reuses cached paths for 10 ticks normally, and immediately re-paths around creeps if stuck for 2+ ticks.
+   * Moves toward a target using the global heap PathCache (cached CostMatrix + heap paths +
+   * shared static routes) with zero Memory serialization overhead.
    */
   protected moveToTarget(
     target: RoomPosition | { pos: RoomPosition },
@@ -37,32 +38,7 @@ export abstract class CreepJob {
     maxRooms?: number
   ): void {
     void _color;
-    if (this.creep.fatigue > 0) {
-      return;
-    }
-
-    const posKey = `${this.creep.pos.x},${this.creep.pos.y}`;
-    if (this.creep.memory.lastPos === posKey) {
-      this.creep.memory.stuckTicks = (this.creep.memory.stuckTicks ?? 0) + 1;
-    } else {
-      this.creep.memory.stuckTicks = 0;
-      this.creep.memory.lastPos = posKey;
-    }
-
-    const targetPos = target instanceof RoomPosition ? target : target.pos;
-    const isCrossRoom = targetPos.roomName !== this.creep.room.name;
-    const stuckTicks = this.creep.memory.stuckTicks ?? 0;
-    const shouldRepath = stuckTicks >= 2 && stuckTicks % 2 === 0;
-    const opts: MoveToOpts = {
-      ignoreCreeps: !shouldRepath,
-      maxOps: isCrossRoom ? 8000 : 4000,
-      range,
-      reusePath: shouldRepath ? 5 : 20
-    };
-    if (maxRooms !== undefined) {
-      opts.maxRooms = maxRooms;
-    }
-    this.creep.moveTo(target, opts);
+    PathCache.moveTo(this.creep, target, range, maxRooms);
   }
 
   /**

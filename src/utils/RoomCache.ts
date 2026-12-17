@@ -27,6 +27,42 @@ export interface RoomSnapshot {
 export class RoomCache {
   private static cachedTick = -1;
   private static cache: Record<string, RoomSnapshot> = {};
+  private static sourceIdCache = new Map<string, Id<Source>[]>();
+
+  public static resetHeap(): void {
+    this.cachedTick = -1;
+    this.cache = {};
+    this.sourceIdCache.clear();
+  }
+
+  private static getSources(room: Room): Source[] {
+    if (typeof Game.getObjectById === "function") {
+      const cachedIds = this.sourceIdCache.get(room.name);
+      if (cachedIds) {
+        const hydrated: Source[] = [];
+        for (const id of cachedIds) {
+          const obj = Game.getObjectById(id);
+          if (obj) {
+            hydrated.push(obj);
+          }
+        }
+        if (hydrated.length === cachedIds.length) {
+          return hydrated;
+        }
+      }
+
+      const found = room.find(FIND_SOURCES);
+      if (found.length > 0 && found.every(s => Boolean(s.id))) {
+        this.sourceIdCache.set(
+          room.name,
+          found.map(s => s.id)
+        );
+      }
+      return found;
+    }
+
+    return room.find(FIND_SOURCES);
+  }
 
   public static get(room: Room): RoomSnapshot {
     if (this.cachedTick !== Game.time) {
@@ -39,7 +75,7 @@ export class RoomCache {
       return existing;
     }
 
-    const sources = room.find(FIND_SOURCES);
+    const sources = this.getSources(room);
     const activeSources = sources.filter(s => s.energy > 0);
     const structures = room.find(FIND_STRUCTURES);
     const myCreeps = room.find(FIND_MY_CREEPS);

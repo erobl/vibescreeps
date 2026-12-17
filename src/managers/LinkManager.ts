@@ -6,11 +6,24 @@ export interface ClassifiedLinks {
   sourceLinks: StructureLink[];
 }
 
+interface CachedLinkRoles {
+  linkIdsKey: string;
+  hasStorage: boolean;
+  controllerLinkId: Id<StructureLink> | null;
+  storageLinkId: Id<StructureLink> | null;
+  sourceLinkIds: Id<StructureLink>[];
+}
+
 export class LinkManager {
+  private static roleCache = new Map<string, CachedLinkRoles>();
   private room: Room;
 
   public constructor(room: Room) {
     this.room = room;
+  }
+
+  public static resetCache(): void {
+    this.roleCache.clear();
   }
 
   public run(): void {
@@ -58,6 +71,38 @@ export class LinkManager {
     storage: StructureStorage | undefined,
     sources: Source[]
   ): ClassifiedLinks {
+    if (links.length === 0) {
+      return { controllerLink: null, sourceLinks: [], storageLink: null };
+    }
+
+    const roomName = links[0].room?.name ?? controller?.room?.name;
+    const hasIds = links.every(l => Boolean(l.id));
+    if (roomName && hasIds) {
+      const linkIdsKey = links.map(l => l.id).join(",");
+      const hasStorage = Boolean(storage);
+      const cached = this.roleCache.get(roomName);
+      if (cached && cached.linkIdsKey === linkIdsKey && cached.hasStorage === hasStorage) {
+        const byId = new Map<string, StructureLink>();
+        for (const l of links) {
+          byId.set(l.id, l);
+        }
+        const cachedControllerLink = cached.controllerLinkId ? byId.get(cached.controllerLinkId) ?? null : null;
+        const cachedStorageLink = cached.storageLinkId ? byId.get(cached.storageLinkId) ?? null : null;
+        const cachedSourceLinks: StructureLink[] = [];
+        for (const id of cached.sourceLinkIds) {
+          const found = byId.get(id);
+          if (found) {
+            cachedSourceLinks.push(found);
+          }
+        }
+        return {
+          controllerLink: cachedControllerLink,
+          sourceLinks: cachedSourceLinks,
+          storageLink: cachedStorageLink
+        };
+      }
+    }
+
     let controllerLink: StructureLink | null = null;
     let storageLink: StructureLink | null = null;
     const sourceLinks: StructureLink[] = [];
@@ -70,6 +115,16 @@ export class LinkManager {
       } else if (sources.some(src => link.pos.inRangeTo(src.pos, 2))) {
         sourceLinks.push(link);
       }
+    }
+
+    if (roomName && hasIds) {
+      this.roleCache.set(roomName, {
+        controllerLinkId: controllerLink ? controllerLink.id : null,
+        hasStorage: Boolean(storage),
+        linkIdsKey: links.map(l => l.id).join(","),
+        sourceLinkIds: sourceLinks.map(l => l.id),
+        storageLinkId: storageLink ? storageLink.id : null
+      });
     }
 
     return { controllerLink, sourceLinks, storageLink };
