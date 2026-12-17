@@ -258,47 +258,87 @@ export class RoomPlanner {
     }
 
     const sources = this.room.find(FIND_SOURCES);
-    const points: RoomPosition[] = [...sources.map(s => s.pos), controller.pos];
-    const centerX = Math.round(points.reduce((sum, p) => sum + p.x, 0) / points.length);
-    const centerY = Math.round(points.reduce((sum, p) => sum + p.y, 0) / points.length);
     const terrain = this.room.getTerrain();
 
-    let bestX = -1;
-    let bestY = -1;
-    let bestScore = Number.MAX_SAFE_INTEGER;
-
-    for (let radius = 0; radius <= 12; radius++) {
-      for (let dx = -radius; dx <= radius; dx++) {
-        for (let dy = -radius; dy <= radius; dy++) {
-          if (Math.max(Math.abs(dx), Math.abs(dy)) !== radius) {
-            continue;
-          }
-          const x = centerX + dx;
-          const y = centerY + dy;
-          if (x < 6 || x > 43 || y < 6 || y > 43) {
-            continue;
-          }
-          if (!this.isBuildableTile(x, y, true)) {
-            continue;
-          }
-          if (sources.some(s => s.pos.inRangeTo(x, y, 3)) || controller.pos.inRangeTo(x, y, 3)) {
-            continue;
-          }
-          // Require wide open space (all 8 neighbors walkable) so base has plenty of room
-          if (this.countWalkableNeighbors(x, y, terrain) < 8) {
-            continue;
-          }
-          const score =
-            sources.reduce((sum, s) => sum + s.pos.getRangeTo(x, y), 0) * 2 + controller.pos.getRangeTo(x, y);
-          if (score < bestScore) {
-            bestScore = score;
-            bestX = x;
-            bestY = y;
+    // Compute actual BFS walking distance maps from each Source and the Controller so rock ridges never fool placement
+    const computeWalkDist = (start: RoomPosition): Int16Array => {
+      const dist = new Int16Array(2500).fill(-1);
+      const startKey = start.y * 50 + start.x;
+      dist[startKey] = 0;
+      const q: number[] = [startKey];
+      let head = 0;
+      while (head < q.length) {
+        const k = q[head++];
+        const d = dist[k];
+        const cx = k % 50;
+        const cy = Math.floor(k / 50);
+        for (let dx = -1; dx <= 1; dx++) {
+          for (let dy = -1; dy <= 1; dy++) {
+            if (dx === 0 && dy === 0) {
+              continue;
+            }
+            const nx = cx + dx;
+            const ny = cy + dy;
+            if (nx < 1 || nx > 48 || ny < 1 || ny > 48) {
+              continue;
+            }
+            const nk = ny * 50 + nx;
+            if (dist[nk] === -1 && terrain.get(nx, ny) !== TERRAIN_MASK_WALL) {
+              dist[nk] = d + 1;
+              q.push(nk);
+            }
           }
         }
       }
-      if (bestX !== -1) {
-        break;
+      return dist;
+    };
+
+    const srcDists = sources.map(s => computeWalkDist(s.pos));
+    const ctrlDist = computeWalkDist(controller.pos);
+
+    let bestX = -1;
+    let bestY = -1;
+    let bestScore = -Number.MAX_SAFE_INTEGER;
+
+    for (let y = 7; y <= 42; y++) {
+      for (let x = 7; x <= 42; x++) {
+        const k = y * 50 + x;
+        if (terrain.get(x, y) === TERRAIN_MASK_WALL || ctrlDist[k] < 0) {
+          continue;
+        }
+        if (srcDists.some(d => d[k] < 0)) {
+          continue;
+        }
+        if (sources.some(s => s.pos.inRangeTo(x, y, 3)) || controller.pos.inRangeTo(x, y, 3)) {
+          continue;
+        }
+        if (this.countWalkableNeighbors(x, y, terrain) < 8) {
+          continue;
+        }
+        if (!this.isBuildableTile(x, y, true)) {
+          continue;
+        }
+
+        // Count open walkable tiles in a 9x9 area (radius 4) so base has plenty of room for extensions & hub
+        let open4 = 0;
+        for (let dy = -4; dy <= 4; dy++) {
+          for (let dx = -4; dx <= 4; dx++) {
+            if (terrain.get(x + dx, y + dy) !== TERRAIN_MASK_WALL) {
+              open4 += 1;
+            }
+          }
+        }
+        if (open4 < 60) {
+          continue;
+        }
+
+        const totalSrcWalk = srcDists.reduce((sum, d) => sum + d[k], 0);
+        const score = open4 * 2 - totalSrcWalk * 5 - ctrlDist[k] * 3;
+        if (score > bestScore) {
+          bestScore = score;
+          bestX = x;
+          bestY = y;
+        }
       }
     }
 

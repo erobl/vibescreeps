@@ -222,6 +222,23 @@ export class WallPlanner {
     }
 
     // Mark protected core tiles (2) via walkable BFS from each seed so protection never bleeds through walls
+    // or directly touches the exit sink (3), which would create an uncuttable INF path through the exit.
+    const isAdjacentToSink = (x: number, y: number): boolean => {
+      for (let dx = -1; dx <= 1; dx++) {
+        for (let dy = -1; dy <= 1; dy++) {
+          if (dx === 0 && dy === 0) {
+            continue;
+          }
+          const nx = x + dx;
+          const ny = y + dy;
+          if (nx >= 0 && nx < 50 && ny >= 0 && ny < 50 && grid[ny * 50 + nx] === 3) {
+            return true;
+          }
+        }
+      }
+      return false;
+    };
+
     for (const seed of protectedSeeds) {
       const dist = new Int8Array(2500).fill(-1);
       const startKey = seed.y * 50 + seed.x;
@@ -232,14 +249,17 @@ export class WallPlanner {
       while (sHead < sq.length) {
         const k = sq[sHead++];
         const d = dist[k];
+        const cx = k % 50;
+        const cy = Math.floor(k / 50);
         if (grid[k] === 1) {
+          if (isAdjacentToSink(cx, cy)) {
+            continue;
+          }
           grid[k] = 2;
         }
         if (d >= seed.pad) {
           continue;
         }
-        const cx = k % 50;
-        const cy = Math.floor(k / 50);
         for (let dx = -1; dx <= 1; dx++) {
           for (let dy = -1; dy <= 1; dy++) {
             if (dx === 0 && dy === 0) {
@@ -251,7 +271,7 @@ export class WallPlanner {
               continue;
             }
             const nk = ny * 50 + nx;
-            if (dist[nk] === -1 && grid[nk] !== 0) {
+            if (dist[nk] === -1 && grid[nk] !== 0 && grid[nk] !== 3) {
               dist[nk] = d + 1;
               sq.push(nk);
             }
