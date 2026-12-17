@@ -280,6 +280,59 @@ export class WallPlanner {
       }
     }
 
+    // Connect every protected seed to the origin (Spawn) via walkable shortest paths (staying off sink-adjacent tiles)
+    // so all protected objectives belong to ONE single connected interior component (never split into separate walled islands).
+    const hubOrigin = origin ?? (protectedSeeds.length > 0 ? { x: protectedSeeds[0].x, y: protectedSeeds[0].y } : undefined);
+    if (hubOrigin && protectedSeeds.length > 1) {
+      const originKey = hubOrigin.y * 50 + hubOrigin.x;
+      const parent = new Int16Array(2500).fill(-1);
+      parent[originKey] = originKey;
+      const pq: number[] = [originKey];
+      let pHead = 0;
+
+      while (pHead < pq.length) {
+        const k = pq[pHead++];
+        const cx = k % 50;
+        const cy = Math.floor(k / 50);
+        for (let dx = -1; dx <= 1; dx++) {
+          for (let dy = -1; dy <= 1; dy++) {
+            if (dx === 0 && dy === 0) {
+              continue;
+            }
+            const nx = cx + dx;
+            const ny = cy + dy;
+            if (nx < 2 || nx > 47 || ny < 2 || ny > 47) {
+              continue;
+            }
+            const nk = ny * 50 + nx;
+            if (parent[nk] !== -1 || grid[nk] === 0 || grid[nk] === 3) {
+              continue;
+            }
+            if (grid[nk] === 1 && isAdjacentToSink(nx, ny)) {
+              continue;
+            }
+            parent[nk] = k;
+            pq.push(nk);
+          }
+        }
+      }
+
+      for (const seed of protectedSeeds) {
+        let cur = seed.y * 50 + seed.x;
+        if (parent[cur] === -1) {
+          continue;
+        }
+        while (cur !== originKey && cur !== -1) {
+          const cx = cur % 50;
+          const cy = Math.floor(cur / 50);
+          if (grid[cur] === 1 && !isAdjacentToSink(cx, cy)) {
+            grid[cur] = 2;
+          }
+          cur = parent[cur];
+        }
+      }
+    }
+
     // Vertex-splitting graph: node 0..2499 = in(x,y), 2500..4999 = out(x,y), SOURCE = 5000, SINK = 5001
     const SOURCE = 5000;
     const SINK = 5001;
