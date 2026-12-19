@@ -886,14 +886,25 @@ export class RoomPlanner {
    * and the compact 10-Lab cluster right next to the Storage/Terminal hub.
    */
   private ensureBasePlan(spawn: StructureSpawn, controller: StructureController): RoomBasePlan {
+    const insideWalkDist = this.computeInsideWalkDist(spawn.pos);
     const existing = this.room.memory.basePlan;
     if (existing) {
       if (existing.controllerLink) {
+        const hasBuiltLink = this.room
+          .lookForAt(LOOK_STRUCTURES, existing.controllerLink.x, existing.controllerLink.y)
+          .some(s => s.structureType === STRUCTURE_LINK);
         const blocked = this.room
           .lookForAt(LOOK_STRUCTURES, existing.controllerLink.x, existing.controllerLink.y)
           .some(s => s.structureType !== STRUCTURE_ROAD && s.structureType !== STRUCTURE_RAMPART && s.structureType !== STRUCTURE_LINK);
-        if (blocked) {
-          const replacement = this.findNearbyBuildableTile(controller.pos, 2, spawn.pos, this.getReservedBaseKeys());
+        const outsideWalls = insideWalkDist[existing.controllerLink.y * 50 + existing.controllerLink.x] < 0;
+        if (!hasBuiltLink && (blocked || outsideWalls)) {
+          const replacement = this.findNearbyBuildableTile(
+            controller.pos,
+            2,
+            spawn.pos,
+            this.getReservedBaseKeys(),
+            insideWalkDist
+          );
           if (replacement) {
             existing.controllerLink = { x: replacement.x, y: replacement.y };
           }
@@ -918,14 +929,14 @@ export class RoomPlanner {
       for (const cand of candidates) {
         const candPos = new RoomPosition(cand.x, cand.y, this.room.name);
         const tempTaken = new Set<number>([cand.y * 50 + cand.x]);
-        const linkSpot = this.findNearbyBuildableTile(candPos, 1, spawn.pos, tempTaken);
+        const linkSpot = this.findNearbyBuildableTile(candPos, 1, spawn.pos, tempTaken, insideWalkDist);
         if (!linkSpot) {
           continue;
         }
         tempTaken.add(linkSpot.y * 50 + linkSpot.x);
         const termSpot =
-          this.findNearbyBuildableTile(candPos, 1, spawn.pos, tempTaken) ??
-          this.findNearbyBuildableTile(candPos, 2, spawn.pos, tempTaken);
+          this.findNearbyBuildableTile(candPos, 1, spawn.pos, tempTaken, insideWalkDist) ??
+          this.findNearbyBuildableTile(candPos, 2, spawn.pos, tempTaken, insideWalkDist);
         if (!termSpot) {
           continue;
         }
@@ -956,8 +967,8 @@ export class RoomPlanner {
           taken.add(existingStorageLink.pos.y * 50 + existingStorageLink.pos.x);
         } else {
           const linkSpot =
-            this.findNearbyBuildableTile(storagePos, 1, spawn.pos, taken) ??
-            this.findNearbyBuildableTile(storagePos, 2, spawn.pos, taken);
+            this.findNearbyBuildableTile(storagePos, 1, spawn.pos, taken, insideWalkDist) ??
+            this.findNearbyBuildableTile(storagePos, 2, spawn.pos, taken, insideWalkDist);
           if (linkSpot) {
             plan.storageLink = { x: linkSpot.x, y: linkSpot.y };
             taken.add(linkSpot.y * 50 + linkSpot.x);
@@ -971,8 +982,8 @@ export class RoomPlanner {
           taken.add(this.room.terminal.pos.y * 50 + this.room.terminal.pos.x);
         } else {
           const termSpot =
-            this.findNearbyBuildableTile(storagePos, 1, spawn.pos, taken) ??
-            this.findNearbyBuildableTile(storagePos, 2, spawn.pos, taken) ??
+            this.findNearbyBuildableTile(storagePos, 1, spawn.pos, taken, insideWalkDist) ??
+            this.findNearbyBuildableTile(storagePos, 2, spawn.pos, taken, insideWalkDist) ??
             this.getCheckerboardCandidates(spawn, taken)[0];
           if (termSpot) {
             plan.terminal = { x: termSpot.x, y: termSpot.y };
@@ -982,7 +993,7 @@ export class RoomPlanner {
       }
     }
 
-    // 3. Controller Link (within range 2 of controller, toward spawn)
+    // 3. Controller Link (within range 2 of controller, reachable inside walls from spawn)
     const existingCtrlLink = this.room
       .find(FIND_MY_STRUCTURES, { filter: s => s.structureType === STRUCTURE_LINK })
       .find(l => l.pos.inRangeTo(controller.pos, 3));
@@ -990,7 +1001,7 @@ export class RoomPlanner {
       plan.controllerLink = { x: existingCtrlLink.pos.x, y: existingCtrlLink.pos.y };
       taken.add(existingCtrlLink.pos.y * 50 + existingCtrlLink.pos.x);
     } else {
-      const ctrlSpot = this.findNearbyBuildableTile(controller.pos, 2, spawn.pos, taken);
+      const ctrlSpot = this.findNearbyBuildableTile(controller.pos, 2, spawn.pos, taken, insideWalkDist);
       if (ctrlSpot) {
         plan.controllerLink = { x: ctrlSpot.x, y: ctrlSpot.y };
         taken.add(ctrlSpot.y * 50 + ctrlSpot.x);
@@ -1018,7 +1029,7 @@ export class RoomPlanner {
         taken.add(containerPos.y * 50 + containerPos.x);
       }
       const anchor = containerPos ?? source.pos;
-      const srcSpot = this.findNearbyBuildableTile(anchor, 1, spawn.pos, taken);
+      const srcSpot = this.findNearbyBuildableTile(anchor, 1, spawn.pos, taken, insideWalkDist);
       if (srcSpot) {
         sourceLinks.push({ sourceId: source.id, x: srcSpot.x, y: srcSpot.y });
         taken.add(srcSpot.y * 50 + srcSpot.x);
@@ -1230,14 +1241,61 @@ export class RoomPlanner {
     return sites;
   }
 
+  private computeInsideWalkDist(origin: RoomPosition): Int16Array {
+    const dist = new Int16Array(2500).fill(-1);
+    const terrain = this.room.getTerrain();
+    const plannedWallKeys = new Set<number>(
+      (this.room.memory.wallPlan?.tiles ?? []).map(t => t.y * 50 + t.x)
+    );
+    const startKey = origin.y * 50 + origin.x;
+    dist[startKey] = 0;
+    const queue: number[] = [startKey];
+    let head = 0;
+
+    while (head < queue.length) {
+      const k = queue[head++];
+      const d = dist[k];
+      const cx = k % 50;
+      const cy = Math.floor(k / 50);
+
+      for (let dx = -1; dx <= 1; dx++) {
+        for (let dy = -1; dy <= 1; dy++) {
+          if (dx === 0 && dy === 0) {
+            continue;
+          }
+          const nx = cx + dx;
+          const ny = cy + dy;
+          if (nx < 1 || nx > 48 || ny < 1 || ny > 48) {
+            continue;
+          }
+          const nk = ny * 50 + nx;
+          if (dist[nk] !== -1) {
+            continue;
+          }
+          if (terrain.get(nx, ny) === TERRAIN_MASK_WALL || plannedWallKeys.has(nk)) {
+            continue;
+          }
+          dist[nk] = d + 1;
+          queue.push(nk);
+        }
+      }
+    }
+
+    return dist;
+  }
+
   private findNearbyBuildableTile(
     anchor: RoomPosition,
     radius: number,
     toward: RoomPosition,
-    reservedKeys?: Set<number>
+    reservedKeys?: Set<number>,
+    insideWalkDist?: Int16Array
   ): RoomPosition | null {
-    let bestPos: RoomPosition | null = null;
-    let bestDist = Number.MAX_SAFE_INTEGER;
+    const walkDist = insideWalkDist ?? this.computeInsideWalkDist(toward);
+    let bestInsidePos: RoomPosition | null = null;
+    let bestInsideDist = Number.MAX_SAFE_INTEGER;
+    let bestFallbackPos: RoomPosition | null = null;
+    let bestFallbackDist = Number.MAX_SAFE_INTEGER;
 
     for (let dx = -radius; dx <= radius; dx++) {
       for (let dy = -radius; dy <= radius; dy++) {
@@ -1249,21 +1307,30 @@ export class RoomPlanner {
         if (x <= 2 || x >= 47 || y <= 2 || y >= 47) {
           continue;
         }
-        if (reservedKeys && reservedKeys.has(y * 50 + x)) {
+        const key = y * 50 + x;
+        if (reservedKeys && reservedKeys.has(key)) {
           continue;
         }
         if (!this.isBuildableTile(x, y, true)) {
           continue;
         }
-        const dist = toward.getRangeTo(x, y);
-        if (dist < bestDist) {
-          bestDist = dist;
-          bestPos = new RoomPosition(x, y, this.room.name);
+        const wDist = walkDist[key];
+        if (wDist >= 0) {
+          if (wDist < bestInsideDist) {
+            bestInsideDist = wDist;
+            bestInsidePos = new RoomPosition(x, y, this.room.name);
+          }
+        } else {
+          const dist = toward.getRangeTo(x, y);
+          if (dist < bestFallbackDist) {
+            bestFallbackDist = dist;
+            bestFallbackPos = new RoomPosition(x, y, this.room.name);
+          }
         }
       }
     }
 
-    return bestPos;
+    return bestInsidePos ?? bestFallbackPos;
   }
 
   private getReservedPlannedKeys(): Set<number> {
