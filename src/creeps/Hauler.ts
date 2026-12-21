@@ -43,7 +43,7 @@ export class Hauler extends CreepJob {
         const sourceLinkCanFeed = sourceLinks.some(l => l.store[RESOURCE_ENERGY] >= 400);
         if (
           !sourceLinkCanFeed &&
-          controllerLink.store[RESOURCE_ENERGY] < 400 &&
+          controllerLink.store[RESOURCE_ENERGY] < 600 &&
           storageLink.store.getFreeCapacity(RESOURCE_ENERGY) > 0
         ) {
           if (this.creep.transfer(storageLink, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {
@@ -189,7 +189,7 @@ export class Hauler extends CreepJob {
         !sourceLinkCanFeed &&
         this.creep.room.storage &&
         this.creep.room.storage.store[RESOURCE_ENERGY] > 0 &&
-        controllerLink.store[RESOURCE_ENERGY] < 400 &&
+        controllerLink.store[RESOURCE_ENERGY] < 600 &&
         storageLink.store.getFreeCapacity(RESOURCE_ENERGY) > 0
       ) {
         storageLinkNeedsEnergy = true;

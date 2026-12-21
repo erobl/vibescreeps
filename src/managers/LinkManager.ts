@@ -53,12 +53,12 @@ export class LinkManager {
       }
     }
 
-    // 2. Storage link beams energy to Controller Link whenever Controller Link needs energy
+    // 2. Storage link beams full packets (>= 750e) to Controller Link to maximize energy/cooldown throughput
     if (
       storageLink &&
       controllerLink &&
       storageLink.cooldown === 0 &&
-      storageLink.store[RESOURCE_ENERGY] >= 400 &&
+      storageLink.store[RESOURCE_ENERGY] >= 750 &&
       controllerLink.store.getFreeCapacity(RESOURCE_ENERGY) >= 400
     ) {
       storageLink.transferEnergy(controllerLink);

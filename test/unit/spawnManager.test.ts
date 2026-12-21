@@ -37,9 +37,10 @@ describe("SpawnManager.buildBody", () => {
     ]);
   });
 
-  it("scales hauler as CARRY/MOVE pairs up to 16 parts", () => {
+  it("scales hauler as CARRY/MOVE pairs up to 16 parts (32 parts at RCL 5+)", () => {
     assert.deepEqual(SpawnManager.buildBody("hauler", 300), ["carry", "move", "carry", "move", "carry", "move"]);
     assert.equal(SpawnManager.buildBody("hauler", 5000).length, 16);
+    assert.equal(SpawnManager.buildBody("hauler", 1800, { rcl: 5 }).length, 32);
   });
 
   it("builds defender bodies across RCL 1 and higher budgets", () => {

@@ -223,8 +223,8 @@ export class SpawnManager {
     } else if (this.room.storage && storageEnergy < 20000 && totalDroppedEnergy <= 2000) {
       upgraderTarget = 1;
     } else if (rcl >= 5 && hasLinkNetwork && this.room.energyCapacityAvailable >= 1600) {
-      // Sweet spot from simulation: 2x 12W upgraders (24 WORK total) saves 1 creep/0.24 CPU over 3x 8W
-      upgraderTarget = storageEnergy > 200000 ? 3 : 2;
+      // Scale with full-packet link throughput (up to 4x 12W = 48 WORK when Storage > 300k)
+      upgraderTarget = storageEnergy > 300000 ? 4 : storageEnergy > 200000 ? 3 : 2;
     } else if (hasHeavyUpgraders) {
       upgraderTarget = totalDroppedEnergy > 4000 || storageEnergy > 200000 ? 4 : 3;
     } else if (totalDroppedEnergy > 2000 || storageEnergy > 150000) {
@@ -260,7 +260,7 @@ export class SpawnManager {
     } else if (underSiegeWithWalls) {
       builderTarget = 2;
     } else if (wallsNeedFortify) {
-      builderTarget = storageEnergy >= 400000 ? 2 : 1;
+      builderTarget = storageEnergy >= 350000 ? 3 : storageEnergy >= 250000 ? 2 : 1;
     } else if (needsPreTowerRepair) {
       builderTarget = 1;
     }
@@ -749,7 +749,7 @@ export class SpawnManager {
     }
 
     if (role === "hauler" || role === "remoteHauler") {
-      const haulerMaxParts = role === "remoteHauler" ? 32 : 16;
+      const haulerMaxParts = role === "remoteHauler" || rcl >= 5 ? 32 : 16;
       while (remaining >= 100 && body.length + 2 <= haulerMaxParts) {
         body.push(CARRY, MOVE);
         remaining -= 100;
