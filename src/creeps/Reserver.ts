@@ -25,6 +25,10 @@ export class Reserver extends CreepJob {
       intel.reservationTicks = controller.reservation ? controller.reservation.ticksToEnd : 0;
     }
 
+    if (controller.sign && controller.sign.text && this.creep.pos.inRangeTo(controller.pos, 1)) {
+      this.creep.signController(controller, "");
+    }
+
     if (this.creep.reserveController(controller) === ERR_NOT_IN_RANGE) {
       this.moveToTarget(controller, "#aa66ff", 1);
     }

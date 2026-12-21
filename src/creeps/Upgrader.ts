@@ -55,6 +55,22 @@ export class Upgrader extends CreepJob {
       return;
     }
 
+    // Automatically clear any existing sign on owned room controllers
+    if (controller.sign && controller.sign.text && typeof this.creep.signController === "function") {
+      if (this.creep.pos.inRangeTo(controller.pos, 1)) {
+        this.creep.signController(controller, "");
+      } else {
+        const closestUpgrader = controller.pos.findClosestByRange(
+          cache.myCreeps.filter(c => c.memory.role === "upgrader")
+        );
+        if (!closestUpgrader || closestUpgrader.id === this.creep.id) {
+          this.creep.upgradeController(controller);
+          this.moveToTarget(controller, "#ffffff", 1);
+          return;
+        }
+      }
+    }
+
     const res = this.creep.upgradeController(controller);
     if (res === ERR_NOT_IN_RANGE) {
       const spot = this.pickUpgradeParkSpot(controller, energyAnchor);
