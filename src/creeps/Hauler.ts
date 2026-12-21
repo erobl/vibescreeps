@@ -140,6 +140,55 @@ export class Hauler extends CreepJob {
       }
     }
 
+    // Classify links first: if Storage Link needs energy for Controller Link and Storage has energy,
+    // pull directly from Storage immediately instead of chasing dropped energy across the room.
+    let storageLinkNeedsEnergy = false;
+    if (cache.links.length >= 2) {
+      const { controllerLink, sourceLinks, storageLink } = LinkManager.classifyLinks(
+        cache.links,
+        this.creep.room.controller,
+        this.creep.room.storage,
+        cache.sources
+      );
+      const sourceLinkCanFeed = sourceLinks.some(l => l.store[RESOURCE_ENERGY] >= 400);
+      const storage = this.creep.room.storage;
+      const nearStorage = storage !== undefined && this.creep.pos.inRangeTo(storage.pos, 10);
+      const anotherHaulerNearStorage =
+        !nearStorage &&
+        storage !== undefined &&
+        cache.myCreeps.some(
+          c => c.id !== this.creep.id && c.memory.role === "hauler" && c.pos.inRangeTo(storage.pos, 10)
+        );
+      if (
+        storageLink &&
+        controllerLink &&
+        !sourceLinkCanFeed &&
+        storage &&
+        storage.store[RESOURCE_ENERGY] >= 1000 &&
+        controllerLink.store[RESOURCE_ENERGY] < 600 &&
+        storageLink.store.getFreeCapacity(RESOURCE_ENERGY) > 0 &&
+        !anotherHaulerNearStorage
+      ) {
+        storageLinkNeedsEnergy = true;
+        if (this.creep.withdraw(storage, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {
+          this.moveToTarget(storage, "#ffaa00");
+        }
+        return;
+      }
+
+      if (
+        sourceLinks.length > 0 &&
+        storageLink &&
+        storageLink.store[RESOURCE_ENERGY] >= 200 &&
+        !storageLinkNeedsEnergy
+      ) {
+        if (this.creep.withdraw(storageLink, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {
+          this.moveToTarget(storageLink, "#ffaa00");
+        }
+        return;
+      }
+    }
+
     if (cache.droppedEnergy.length > 0) {
       const worthChasing = cache.droppedEnergy.filter(
         r => r.amount >= 200 || this.creep.pos.inRangeTo(r.pos, 3)
@@ -167,42 +216,6 @@ export class Hauler extends CreepJob {
       if (tombstone) {
         if (this.creep.withdraw(tombstone, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {
           this.moveToTarget(tombstone, "#ffaa00");
-        }
-        return;
-      }
-    }
-
-    // Classify links: at RCL 6+ (sourceLinks > 0), drain Storage Link into Spawn/Extensions/Storage;
-    // at RCL 5 (no sourceLinks), pull from Storage to feed Storage Link when Controller Link is low.
-    let storageLinkNeedsEnergy = false;
-    if (cache.links.length >= 2) {
-      const { controllerLink, sourceLinks, storageLink } = LinkManager.classifyLinks(
-        cache.links,
-        this.creep.room.controller,
-        this.creep.room.storage,
-        cache.sources
-      );
-      const sourceLinkCanFeed = sourceLinks.some(l => l.store[RESOURCE_ENERGY] >= 400);
-      if (
-        storageLink &&
-        controllerLink &&
-        !sourceLinkCanFeed &&
-        this.creep.room.storage &&
-        this.creep.room.storage.store[RESOURCE_ENERGY] > 0 &&
-        controllerLink.store[RESOURCE_ENERGY] < 600 &&
-        storageLink.store.getFreeCapacity(RESOURCE_ENERGY) > 0
-      ) {
-        storageLinkNeedsEnergy = true;
-      }
-
-      if (
-        sourceLinks.length > 0 &&
-        storageLink &&
-        storageLink.store[RESOURCE_ENERGY] >= 200 &&
-        !storageLinkNeedsEnergy
-      ) {
-        if (this.creep.withdraw(storageLink, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {
-          this.moveToTarget(storageLink, "#ffaa00");
         }
         return;
       }
