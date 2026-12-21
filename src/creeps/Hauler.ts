@@ -23,14 +23,11 @@ export class Hauler extends CreepJob {
 
     delete this.creep.memory.targetContainerId;
 
-    if (this.deliverEnergyToSpawnsAndTowers()) {
-      return;
-    }
-
     const cache = RoomCache.get(this.creep.room);
 
-    // If a Storage Link + Controller Link network exists, feed Storage Link and retire controller container walks
+    // Classify link network once so we can feed Storage Link immediately when right next to it
     let hasLinkNetwork = false;
+    let urgentStorageLink: StructureLink | null = null;
     if (cache.links.length >= 2) {
       const { controllerLink, sourceLinks, storageLink } = LinkManager.classifyLinks(
         cache.links,
@@ -46,12 +43,35 @@ export class Hauler extends CreepJob {
           controllerLink.store[RESOURCE_ENERGY] < 600 &&
           storageLink.store.getFreeCapacity(RESOURCE_ENERGY) > 0
         ) {
-          if (this.creep.transfer(storageLink, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {
-            this.moveToTarget(storageLink, "#ffffff");
-          }
-          return;
+          urgentStorageLink = storageLink;
         }
       }
+    }
+
+    // If we just pulled from Storage (or are right next to Storage Link) and spawns/towers aren't in emergency,
+    // top off Storage Link immediately before walking away to fill extensions.
+    const criticalTower = cache.towers.some(t => t.store[RESOURCE_ENERGY] < 400);
+    if (
+      urgentStorageLink &&
+      !criticalTower &&
+      this.creep.room.energyAvailable >= 300 &&
+      this.creep.pos.inRangeTo(urgentStorageLink.pos, 4)
+    ) {
+      if (this.creep.transfer(urgentStorageLink, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {
+        this.moveToTarget(urgentStorageLink, "#ffffff");
+      }
+      return;
+    }
+
+    if (this.deliverEnergyToSpawnsAndTowers()) {
+      return;
+    }
+
+    if (urgentStorageLink) {
+      if (this.creep.transfer(urgentStorageLink, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {
+        this.moveToTarget(urgentStorageLink, "#ffffff");
+      }
+      return;
     }
 
     const sourceContainerIds = new Set(cache.sourceContainers.map(c => c.id));
