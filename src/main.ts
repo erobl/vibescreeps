@@ -60,6 +60,7 @@ declare global {
     showBuildPreview?: boolean;
     labCluster?: LabClusterAnchor;
     labPlan?: LabPlan;
+    energyOverflow?: boolean;
   }
 
   // Syntax for adding properties to `global` (ex "global.log")

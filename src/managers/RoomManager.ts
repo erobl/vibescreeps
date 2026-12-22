@@ -17,11 +17,13 @@ export function getWallRepairTarget(room: Room): number {
   const rcl = room.controller ? room.controller.level : 0;
   const storageEnergy = room.storage ? room.storage.store[RESOURCE_ENERGY] : 0;
 
+  const overflowing = Boolean(room.memory?.energyOverflow);
+
   if (rcl < 5 || storageEnergy < 50000) {
     return WALL_REPAIR_CAP;
   }
   if (rcl === 5) {
-    if (storageEnergy >= 400000) {
+    if (storageEnergy >= 400000 || overflowing) {
       return 2000000;
     }
     if (storageEnergy >= 150000) {
@@ -30,7 +32,7 @@ export function getWallRepairTarget(room: Room): number {
     return 200000;
   }
   if (rcl === 6) {
-    if (storageEnergy >= 400000) {
+    if (storageEnergy >= 400000 || overflowing) {
       return 3000000;
     }
     if (storageEnergy >= 150000) {
@@ -39,7 +41,7 @@ export function getWallRepairTarget(room: Room): number {
     return 300000;
   }
   // RCL 7-8
-  if (storageEnergy >= 400000) {
+  if (storageEnergy >= 400000 || overflowing) {
     return 5000000;
   }
   if (storageEnergy >= 150000) {
