@@ -122,12 +122,12 @@ export class RoomPlanner {
       activeSites = this.planStorage(spawn, activeSites);
     }
 
-    // 7. Terminal, Extractor & Labs (RCL 6+)
-    if (rcl >= 6 && activeSites < MAX_CONCURRENT_SITES) {
-      activeSites = this.planTerminal(spawn, activeSites);
-    }
+    // 7. Extractor, Terminal & Labs (RCL 6+): cheap 5k Extractor first so mineral mining starts before 100k Terminal/Labs
     if (rcl >= 6 && activeSites < MAX_CONCURRENT_SITES) {
       activeSites = this.planExtractor(activeSites);
+    }
+    if (rcl >= 6 && activeSites < MAX_CONCURRENT_SITES) {
+      activeSites = this.planTerminal(spawn, activeSites);
     }
     if (rcl >= 6 && activeSites < MAX_CONCURRENT_SITES) {
       activeSites = this.planLabs(spawn, rcl, activeSites);
