@@ -50,6 +50,63 @@ export function getWallRepairTarget(room: Room): number {
   return 1000000;
 }
 
+/**
+ * Automated Safe Mode failsafe: triggers if a player hostile breaches inside the base and damages
+ * or closes within range 3 of Spawn, Storage, Terminal, or Towers, or if an unguarded Spawn is critically threatened.
+ */
+export function shouldActivateSafeMode(
+  room: Room,
+  hostiles: Creep[],
+  myStructures: AnyOwnedStructure[],
+  myCreeps: Creep[]
+): boolean {
+  if (hostiles.length === 0) {
+    return false;
+  }
+
+  const coreStructures = myStructures.filter(
+    s =>
+      s.structureType === STRUCTURE_SPAWN ||
+      s.structureType === STRUCTURE_STORAGE ||
+      s.structureType === STRUCTURE_TERMINAL ||
+      s.structureType === STRUCTURE_TOWER
+  );
+  const spawns = coreStructures.filter(s => s.structureType === STRUCTURE_SPAWN);
+  const armedPlayerHostiles = hostiles.filter(
+    h =>
+      h.owner &&
+      h.owner.username !== "Invader" &&
+      (h.getActiveBodyparts(ATTACK) > 0 ||
+        h.getActiveBodyparts(RANGED_ATTACK) > 0 ||
+        h.getActiveBodyparts(WORK) > 0 ||
+        h.getActiveBodyparts(CLAIM) > 0)
+  );
+
+  if (armedPlayerHostiles.length > 0) {
+    const coreDamaged = coreStructures.some(
+      s => s.hits < s.hitsMax && armedPlayerHostiles.some(h => s.pos.inRangeTo(h.pos, 4))
+    );
+    const coreBreached = coreStructures.some(s => armedPlayerHostiles.some(h => s.pos.inRangeTo(h.pos, 3)));
+    if (coreDamaged || coreBreached) {
+      return true;
+    }
+  }
+
+  // Fallback for early RCL rooms without towers/defenders when Spawn is directly threatened
+  const activeTowers = myStructures.filter(
+    s => s.structureType === STRUCTURE_TOWER && s.store[RESOURCE_ENERGY] >= 10
+  );
+  const defenders = myCreeps.filter(c => c.memory.role === "defender");
+  const spawnCriticallyThreatened =
+    spawns.some(s => s.hits < s.hitsMax * 0.8) ||
+    (room.memory?.defcon >= 2 &&
+      activeTowers.length === 0 &&
+      defenders.length === 0 &&
+      hostiles.some(h => spawns.some(s => s.pos.inRangeTo(h.pos, 3))));
+
+  return spawnCriticallyThreatened;
+}
+
 function towerDamageAtRange(range: number): number {
   if (range <= 5) {
     return 600;
@@ -203,26 +260,16 @@ export class RoomManager {
     if (!controller || !controller.my) {
       return;
     }
-    if (this.room.memory.defcon < 2) {
-      return;
-    }
     if (controller.safeMode || controller.safeModeCooldown || controller.safeModeAvailable <= 0) {
       return;
     }
 
     const cache = RoomCache.get(this.room);
-    const activeTowers = cache.towers.filter(s => s.store[RESOURCE_ENERGY] >= 10);
-    const defenders = this.room.find(FIND_MY_CREEPS, {
-      filter: c => c.memory.role === "defender"
-    });
-    const spawns = cache.spawns;
-    const hostiles = cache.hostiles;
+    if (cache.hostiles.length === 0) {
+      return;
+    }
 
-    const spawnCriticallyThreatened =
-      spawns.some(s => s.hits < s.hitsMax * 0.8) ||
-      hostiles.some(h => spawns.some(s => s.pos.inRangeTo(h.pos, 3)));
-
-    if ((activeTowers.length === 0 && defenders.length === 0) || spawnCriticallyThreatened) {
+    if (shouldActivateSafeMode(this.room, cache.hostiles, cache.myStructures, cache.myCreeps)) {
       const result = controller.activateSafeMode();
       if (result === OK) {
         console.log(`[DEFCON ${this.room.memory.defcon}] Activated Safe Mode in ${this.room.name}!`);

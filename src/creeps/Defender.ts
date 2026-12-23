@@ -134,21 +134,39 @@ export class Defender extends CreepJob {
       }
     }
 
-    // Home-room rampart-hugging: only stand under a rampart if we can actually hit the hostile from it
+    // Home-room rampart defense: against player hostiles, ALWAYS stay safely inside our ramparts
+    // (move to the rampart closest to the hostile and shred them if they approach). Against NPC invaders,
+    // only hug a rampart if we can hit them from it.
     if (!this.creep.memory.targetRoom && this.creep.room.controller && this.creep.room.controller.my) {
+      const isPlayerHostile = Boolean(target.owner && target.owner.username !== "Invader");
       const attackRange = hasRanged ? 3 : 1;
-      const ramparts = this.creep.room.find<StructureRampart>(FIND_MY_STRUCTURES, {
-        filter: (s): s is StructureRampart =>
-          s.structureType === STRUCTURE_RAMPART && target.pos.inRangeTo(s.pos, attackRange)
+      const allRamparts = this.creep.room.find<StructureRampart>(FIND_MY_STRUCTURES, {
+        filter: (s): s is StructureRampart => s.structureType === STRUCTURE_RAMPART
       });
-      if (ramparts.length > 0) {
-        const bestRampart = this.creep.pos.findClosestByRange(ramparts);
+      const inRangeRamparts = allRamparts.filter(s => target.pos.inRangeTo(s.pos, attackRange));
+      if (inRangeRamparts.length > 0) {
+        const bestRampart = this.creep.pos.findClosestByRange(inRangeRamparts);
         if (bestRampart) {
           if (hasAttack && range <= 1) {
             this.creep.attack(target);
           }
           if (!this.creep.pos.isEqualTo(bestRampart.pos)) {
             this.creep.moveTo(bestRampart.pos, { maxRooms: 1, reusePath: 2, visualizePathStyle: { stroke: "#ff0000" } });
+          }
+          return;
+        }
+      } else if (isPlayerHostile && allRamparts.length > 0) {
+        const interceptRampart = target.pos.findClosestByRange(allRamparts);
+        if (interceptRampart) {
+          if (hasAttack && range <= 1) {
+            this.creep.attack(target);
+          }
+          if (!this.creep.pos.isEqualTo(interceptRampart.pos)) {
+            this.creep.moveTo(interceptRampart.pos, {
+              maxRooms: 1,
+              reusePath: 2,
+              visualizePathStyle: { stroke: "#ff0000" }
+            });
           }
           return;
         }

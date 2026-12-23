@@ -18,6 +18,7 @@ export interface BodyBuildOptions {
   hasCtrlContainer?: boolean;
   storageEnergy?: number;
   rcl?: number;
+  rampartDefender?: boolean;
 }
 
 interface RemoteSpawnOrder {
@@ -76,12 +77,17 @@ export class SpawnManager {
         const isEmergency = isEmergencyHarvester || isEmergencyHauler || isEmergencyDefender;
         const budget = isEmergency ? this.room.energyAvailable : this.room.energyCapacityAvailable;
 
+        const hasRamparts = cache.structures.some(s => s.structureType === STRUCTURE_RAMPART);
+        const seriousHostiles = cache.hostiles.some(
+          h => (h.owner && h.owner.username !== "Invader") || h.getActiveBodyparts(HEAL) > 0
+        );
         const isStaticHarvester =
           nextHomeRole === "harvester" && !isEmergency && targets.hauler > 0 && counts.hauler > 0;
         const body = SpawnManager.buildBody(nextHomeRole, budget, {
           hasCtrlContainer,
           hasStorage: this.room.storage !== undefined,
           isStaticHarvester,
+          rampartDefender: nextHomeRole === "defender" && hasRamparts && seriousHostiles,
           rcl: controller ? controller.level : 1,
           storageEnergy: this.room.storage ? this.room.storage.store[RESOURCE_ENERGY] : 0
         });
@@ -643,6 +649,7 @@ export class SpawnManager {
     const hasCtrlContainer = opts.hasCtrlContainer ?? false;
     const storageEnergy = opts.storageEnergy ?? 0;
     const rcl = opts.rcl ?? 1;
+    const rampartDefender = opts.rampartDefender ?? false;
 
     if (role === "scout") {
       return energyBudget >= 50 ? [MOVE] : [];
@@ -707,6 +714,21 @@ export class SpawnManager {
       if (energyBudget < 190) {
         return [];
       }
+
+      // High-DPS 2:1 ATTACK:MOVE Rampart Defender (480 DPS at RCL 5-6, 660 DPS at RCL 7+) for base ramparts
+      if (rampartDefender && energyBudget >= 550) {
+        const maxTriplets = rcl >= 7 ? 11 : 8;
+        const rDefBody: BodyPartConstant[] = [];
+        let rem = energyBudget;
+        let triplets = 0;
+        while (rem >= 210 && triplets < maxTriplets && rDefBody.length + 3 <= 36) {
+          rDefBody.push(ATTACK, ATTACK, MOVE);
+          rem -= 210;
+          triplets += 1;
+        }
+        return rDefBody;
+      }
+
       const defBody: BodyPartConstant[] = [];
       let defRemaining = energyBudget;
 
