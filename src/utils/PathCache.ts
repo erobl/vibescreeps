@@ -181,6 +181,17 @@ export class PathCache {
           matrix.set(s.pos.x, s.pos.y, 255);
         }
       }
+      // Owned construction sites for impassable structures (Terminal, Lab, Extension, etc.) block movement
+      const mySites = room.find(FIND_MY_CONSTRUCTION_SITES);
+      for (const site of mySites) {
+        if (
+          site.structureType !== STRUCTURE_ROAD &&
+          site.structureType !== STRUCTURE_CONTAINER &&
+          site.structureType !== STRUCTURE_RAMPART
+        ) {
+          matrix.set(site.pos.x, site.pos.y, 255);
+        }
+      }
       cached = { matrix, tick: Game.time };
       this.matrixCache.set(roomName, cached);
     }

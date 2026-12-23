@@ -64,6 +64,8 @@ describe("Heap Caching Pack", () => {
     g.FIND_SOURCES = 105;
     g.FIND_MY_CREEPS = 102;
     g.FIND_CONSTRUCTION_SITES = 111;
+    g.FIND_MY_CONSTRUCTION_SITES = 114;
+    g.STRUCTURE_TERMINAL = "terminal";
     g.FIND_HOSTILE_CREEPS = 103;
     g.FIND_DROPPED_RESOURCES = 106;
     g.FIND_TOMBSTONES = 118;
@@ -131,6 +133,12 @@ describe("Heap Caching Pack", () => {
                   { pos: { x: 11, y: 10 }, structureType: STRUCTURE_WALL }
                 ];
               }
+              if (type === FIND_MY_CONSTRUCTION_SITES) {
+                return [
+                  { pos: { x: 13, y: 23 }, structureType: STRUCTURE_TERMINAL },
+                  { pos: { x: 14, y: 23 }, structureType: STRUCTURE_ROAD }
+                ];
+              }
               if (type === FIND_CREEPS) {
                 return [{ pos: { x: 12, y: 10 } }];
               }
@@ -146,6 +154,8 @@ describe("Heap Caching Pack", () => {
       assert.equal(findStructuresCalls, 1);
       assert.equal(m1.get(10, 10), 1);
       assert.equal(m1.get(11, 10), 255);
+      assert.equal(m1.get(13, 23), 255);
+      assert.equal(m1.get(14, 23), 0);
 
       // 20 ticks later: reused without calling room.find
       g.Game.time = 1020;
