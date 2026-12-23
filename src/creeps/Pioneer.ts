@@ -36,10 +36,31 @@ export class Pioneer extends CreepJob {
 
     const cache = RoomCache.get(this.creep.room);
 
-    // 1. Prioritize building the initial Spawn site (and then any other construction sites)
+    // 1. Always build the initial Spawn construction site first if no Spawn exists yet
+    const spawnSite = cache.constructionSites.find(s => s.structureType === STRUCTURE_SPAWN);
+    if (spawnSite) {
+      if (this.creep.build(spawnSite) === ERR_NOT_IN_RANGE) {
+        this.moveToTarget(spawnSite, "#00ff88", 3);
+      }
+      return;
+    }
+
+    // 2. Once Spawn exists, fill Spawn/Extensions first whenever the room has no local harvesters/haulers yet
+    const hasLocalEconomy = cache.myCreeps.some(
+      c => c.memory.room === this.creep.room.name && (c.memory.role === "harvester" || c.memory.role === "hauler")
+    );
+    if (
+      cache.spawns.length > 0 &&
+      (!hasLocalEconomy || this.creep.room.energyAvailable < 300) &&
+      this.creep.room.energyAvailable < this.creep.room.energyCapacityAvailable &&
+      this.deliverEnergyToSpawnsAndTowers()
+    ) {
+      return;
+    }
+
+    // 3. Build remaining construction sites (containers, extensions, towers, etc.)
     if (cache.constructionSites.length > 0) {
-      const spawnSite = cache.constructionSites.find(s => s.structureType === STRUCTURE_SPAWN);
-      const targetSite = spawnSite ?? this.creep.pos.findClosestByRange(cache.constructionSites);
+      const targetSite = this.creep.pos.findClosestByRange(cache.constructionSites);
       if (targetSite) {
         if (this.creep.build(targetSite) === ERR_NOT_IN_RANGE) {
           this.moveToTarget(targetSite, "#00ff88", 3);
@@ -48,12 +69,7 @@ export class Pioneer extends CreepJob {
       }
     }
 
-    // 2. Once Spawn is built, help fill Spawn/Extensions until the new room's own harvesters take over
-    if (this.creep.room.energyAvailable < 300 && this.deliverEnergyToSpawnsAndTowers()) {
-      return;
-    }
-
-    // 3. Upgrade the controller to RCL 2
+    // 4. Upgrade the controller to RCL 2+
     this.upgradeController();
   }
 }
