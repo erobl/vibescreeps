@@ -261,6 +261,7 @@ export class Hauler extends CreepJob {
       this.creep.room.storage &&
       this.creep.room.storage.store[RESOURCE_ENERGY] > 0 &&
       (this.creep.room.energyAvailable < this.creep.room.energyCapacityAvailable ||
+        cache.towersNeedingEnergy.length > 0 ||
         storageLinkNeedsEnergy ||
         liquidateNeedsEnergy)
     ) {

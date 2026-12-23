@@ -108,7 +108,8 @@ export class RoomCache {
           }
         } else if (s.structureType === STRUCTURE_TOWER) {
           towers.push(s);
-          if (s.store.getFreeCapacity(RESOURCE_ENERGY) > 200) {
+          const towerThreshold = (room.memory?.defcon ?? 0) >= 1 ? 100 : 200;
+          if (s.store.getFreeCapacity(RESOURCE_ENERGY) > towerThreshold) {
             towersNeedingEnergy.push(s);
           }
         } else if (s.structureType === STRUCTURE_LINK) {
