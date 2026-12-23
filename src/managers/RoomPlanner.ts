@@ -47,6 +47,28 @@ const LAB_CORRIDOR_OFFSETS: [number, number][] = [
   [0, 3]
 ];
 
+/**
+ * Compact 3x3 5-extension "flower" pod around a shared center road (0,0):
+ *   R E R
+ *   E R E
+ *   R E E
+ * A hauler standing on (0,0) fills all 5 extensions without moving, with 3 open diagonal road entrances.
+ */
+const FLOWER_EXT_OFFSETS: [number, number][] = [
+  [0, -1],
+  [-1, 0],
+  [1, 0],
+  [0, 1],
+  [1, 1]
+];
+
+const FLOWER_ROAD_OFFSETS: [number, number][] = [
+  [0, 0],
+  [-1, -1],
+  [1, -1],
+  [-1, 1]
+];
+
 export class RoomPlanner {
   private room: Room;
 
@@ -434,7 +456,11 @@ export class RoomPlanner {
       return sites;
     }
 
-    const candidates = this.getCheckerboardCandidates(spawn, this.getReservedBaseKeys());
+    const reserved = this.getReservedBaseKeys();
+    const candidates =
+      structureType === STRUCTURE_EXTENSION
+        ? this.getExtensionFlowerCandidates(spawn, reserved)
+        : this.getCheckerboardCandidates(spawn, reserved);
     for (const pos of candidates) {
       if (remaining <= 0 || sites >= MAX_CONCURRENT_SITES) {
         break;
@@ -553,6 +579,139 @@ export class RoomPlanner {
     return openCandidates.concat(fallbackCandidates);
   }
 
+  /**
+   * Stamps compact 3x3 5-extension flower pods inside the room's planned walls by BFS walking distance
+   * from Spawn, leaving 3 diagonal road entrances + center road per pod. Falls back to checkerboard
+   * tiles if rocky terrain prevents fitting all 60 extensions as pods.
+   */
+  private getExtensionFlowerCandidates(spawn: StructureSpawn, reservedKeys?: Set<number>): { x: number; y: number }[] {
+    const insideWalkDist = this.computeInsideWalkDist(spawn.pos);
+    const sources = this.room.find(FIND_SOURCES);
+    const controller = this.room.controller;
+
+    const existingExtKeys = new Set<number>();
+    for (const s of this.room.find(FIND_MY_STRUCTURES, { filter: st => st.structureType === STRUCTURE_EXTENSION })) {
+      existingExtKeys.add(s.pos.y * 50 + s.pos.x);
+    }
+    for (const s of this.room.find(FIND_CONSTRUCTION_SITES, { filter: st => st.structureType === STRUCTURE_EXTENSION })) {
+      existingExtKeys.add(s.pos.y * 50 + s.pos.x);
+    }
+
+    const centers: { x: number; y: number; dist: number; manhattan: number }[] = [];
+    for (let y = 4; y <= 45; y++) {
+      for (let x = 4; x <= 45; x++) {
+        const d = insideWalkDist[y * 50 + x];
+        if (d < 2 || d > 18) {
+          continue;
+        }
+        const manhattan = Math.abs(x - spawn.pos.x) + Math.abs(y - spawn.pos.y);
+        centers.push({ dist: d, manhattan, x, y });
+      }
+    }
+    centers.sort((a, b) => a.dist - b.dist || a.manhattan - b.manhattan);
+
+    const podRoads = new Set<number>();
+    const podExts = new Set<number>();
+    const result: { x: number; y: number }[] = [];
+
+    const isWalkableRoadSlot = (rx: number, ry: number): boolean => {
+      if (rx <= 2 || rx >= 47 || ry <= 2 || ry >= 47) {
+        return false;
+      }
+      const key = ry * 50 + rx;
+      if (insideWalkDist[key] < 0 || podExts.has(key) || (reservedKeys && reservedKeys.has(key))) {
+        return false;
+      }
+      if (rx === spawn.pos.x && ry === spawn.pos.y) {
+        return false;
+      }
+      const structs = this.room.lookForAt(LOOK_STRUCTURES, rx, ry);
+      if (structs.some(s => s.structureType !== STRUCTURE_ROAD && s.structureType !== STRUCTURE_RAMPART)) {
+        return false;
+      }
+      const sites = this.room.lookForAt(LOOK_CONSTRUCTION_SITES, rx, ry);
+      if (sites.some(s => s.structureType !== STRUCTURE_ROAD && s.structureType !== STRUCTURE_RAMPART)) {
+        return false;
+      }
+      return true;
+    };
+
+    for (const c of centers) {
+      if (result.length >= 60) {
+        break;
+      }
+
+      let validPod = true;
+      for (const [dx, dy] of FLOWER_ROAD_OFFSETS) {
+        if (!isWalkableRoadSlot(c.x + dx, c.y + dy)) {
+          validPod = false;
+          break;
+        }
+      }
+      if (!validPod) {
+        continue;
+      }
+
+      const podUnbuilt: { x: number; y: number }[] = [];
+      for (const [dx, dy] of FLOWER_EXT_OFFSETS) {
+        const ex = c.x + dx;
+        const ey = c.y + dy;
+        if (ex <= 2 || ex >= 47 || ey <= 2 || ey >= 47) {
+          validPod = false;
+          break;
+        }
+        const key = ey * 50 + ex;
+        if (
+          insideWalkDist[key] < 0 ||
+          podRoads.has(key) ||
+          podExts.has(key) ||
+          (reservedKeys && reservedKeys.has(key)) ||
+          spawn.pos.inRangeTo(ex, ey, 1) ||
+          sources.some(src => src.pos.inRangeTo(ex, ey, 2)) ||
+          (controller && controller.pos.inRangeTo(ex, ey, 2))
+        ) {
+          validPod = false;
+          break;
+        }
+        if (existingExtKeys.has(key)) {
+          continue;
+        }
+        if (!this.isBuildableTile(ex, ey, true)) {
+          validPod = false;
+          break;
+        }
+        podUnbuilt.push({ x: ex, y: ey });
+      }
+
+      if (!validPod) {
+        continue;
+      }
+
+      for (const [dx, dy] of FLOWER_ROAD_OFFSETS) {
+        podRoads.add((c.y + dy) * 50 + (c.x + dx));
+      }
+      for (const [dx, dy] of FLOWER_EXT_OFFSETS) {
+        podExts.add((c.y + dy) * 50 + (c.x + dx));
+      }
+      for (const pos of podUnbuilt) {
+        result.push(pos);
+      }
+    }
+
+    // Fallback to checkerboard tiles for any tight rocky corners once pods are exhausted
+    if (result.length < 60) {
+      const checker = this.getCheckerboardCandidates(spawn, reservedKeys);
+      for (const pos of checker) {
+        const key = pos.y * 50 + pos.x;
+        if (!podRoads.has(key) && !podExts.has(key)) {
+          result.push(pos);
+        }
+      }
+    }
+
+    return result;
+  }
+
   private updateBuildPreview(spawn: StructureSpawn, controller: StructureController, rcl: number): void {
     const targetRcl = Math.min(8, rcl + 1);
     const items: BuildPreviewItem[] = [];
@@ -630,7 +789,19 @@ export class RoomPlanner {
       }
     }
 
-    // 2. Checkerboard structures in exact build order: Extensions -> Towers -> Storage
+    // 2. Extensions in 5-extension flower pods (with checkerboard fallback)
+    if (targetRcl >= 2) {
+      const extCandidates = this.getExtensionFlowerCandidates(spawn, reserved);
+      let remExt = CONTROLLER_STRUCTURES[STRUCTURE_EXTENSION][targetRcl] - countOf(STRUCTURE_EXTENSION);
+      for (let i = 0; i < extCandidates.length && remExt > 0; i++) {
+        const pos = extCandidates[i];
+        items.push({ type: STRUCTURE_EXTENSION, x: pos.x, y: pos.y });
+        reserved.add(pos.y * 50 + pos.x);
+        remExt -= 1;
+      }
+    }
+
+    // 3. Remaining checkerboard structures: Towers -> Storage
     const candidates = this.getCheckerboardCandidates(spawn, reserved);
     let candIdx = 0;
     const takeCheckerboard = (type: BuildableStructureConstant, maxAllowed: number): void => {
@@ -643,9 +814,6 @@ export class RoomPlanner {
       }
     };
 
-    if (targetRcl >= 2) {
-      takeCheckerboard(STRUCTURE_EXTENSION, CONTROLLER_STRUCTURES[STRUCTURE_EXTENSION][targetRcl]);
-    }
     if (targetRcl >= 3) {
       takeCheckerboard(STRUCTURE_TOWER, CONTROLLER_STRUCTURES[STRUCTURE_TOWER][targetRcl]);
     }
@@ -1441,9 +1609,17 @@ export class RoomPlanner {
         }
         checked.add(key);
 
-        // Keep even-parity tiles free for checkerboard buildings; roads only go on odd-parity alleys
-        if (Math.abs(nx - spawn.pos.x + (ny - spawn.pos.y)) % 2 !== 1) {
-          continue;
+        // Keep even-parity tiles free for checkerboard buildings unless this tile is a flower-pod center
+        const isOddParity = Math.abs(nx - spawn.pos.x + (ny - spawn.pos.y)) % 2 === 1;
+        if (!isOddParity) {
+          const adjExts = coreStructs.filter(
+            cs =>
+              cs.structureType === STRUCTURE_EXTENSION &&
+              Math.max(Math.abs(cs.pos.x - nx), Math.abs(cs.pos.y - ny)) <= 1
+          ).length;
+          if (adjExts < 3) {
+            continue;
+          }
         }
         if (terrain.get(nx, ny) === TERRAIN_MASK_WALL) {
           continue;

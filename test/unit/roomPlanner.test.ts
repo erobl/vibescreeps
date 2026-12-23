@@ -151,7 +151,7 @@ describe("RoomPlanner", () => {
     (global as any).Game = { spawns: {}, time: 500 };
   });
 
-  it("places extensions in Manhattan rhombus order and stays strictly inside planned walls", () => {
+  it("places extensions in compact 5-extension flower pods strictly inside planned walls", () => {
     // Wall barrier at x = 26 blocking everything east of Spawn (25, 25)
     const wallTiles: { x: number; y: number; type: "wall" }[] = [];
     for (let y = 2; y <= 47; y++) {
@@ -162,14 +162,18 @@ describe("RoomPlanner", () => {
     new RoomPlanner(room).run();
 
     const extensions = createdSites.filter(s => s.type === "extension");
-    assert.isAbove(extensions.length, 0);
+    assert.equal(extensions.length, 4, "expected 4 flower pod extensions placed alongside 1 source container (MAX_CONCURRENT_SITES=5)");
     // Every placed extension must be strictly west of the wall barrier (x < 26)
     for (const ext of extensions) {
       assert.isBelow(ext.x, 26, `extension (${ext.x},${ext.y}) crossed wall barrier at x=26`);
     }
-    // First extensions must start at Manhattan distance 2 (rhombus tips: (25,23), (25,27), (23,25))
-    const firstManhattan = Math.abs(extensions[0].x - 25) + Math.abs(extensions[0].y - 25);
-    assert.equal(firstManhattan, 2);
+    // All 5 extensions of the flower pod must be within Chebyshev range 1 of a single shared center tile
+    const minX = Math.min(...extensions.map(e => e.x));
+    const maxX = Math.max(...extensions.map(e => e.x));
+    const minY = Math.min(...extensions.map(e => e.y));
+    const maxY = Math.max(...extensions.map(e => e.y));
+    assert.isAtMost(maxX - minX, 2, "expected flower pod width <= 3");
+    assert.isAtMost(maxY - minY, 2, "expected flower pod height <= 3");
   });
 
   it("prioritizes RCL 5 Links ahead of extensions and places Storage Link at range 1", () => {
