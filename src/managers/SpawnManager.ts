@@ -243,6 +243,9 @@ export class SpawnManager {
     } else if (rcl >= 5 && hasLinkNetwork && this.room.energyCapacityAvailable >= 1600) {
       // Scale with full-packet link throughput (4x 12W = 48 WORK while overflowing 400k -> 300k)
       upgraderTarget = energyOverflow ? 4 : storageEnergy > 200000 ? 3 : 2;
+    } else if (rcl >= 2 && rcl <= 4 && storageEnergy > 500000) {
+      // Huge inherited/overflowing Storage at early RCL: power-level straight to RCL 5
+      upgraderTarget = 6;
     } else if (hasHeavyUpgraders) {
       upgraderTarget = totalDroppedEnergy > 4000 || storageEnergy > 200000 ? 4 : 3;
     } else if (totalDroppedEnergy > 2000 || storageEnergy > 150000) {
@@ -812,6 +815,11 @@ export class SpawnManager {
 
     // WORK-heavy stationary upgraders (parked next to controller container/link)
     const lowStorage = hasStorage && storageEnergy < 20000;
+    if (role === "upgrader" && !lowStorage && hasCtrlContainer && remaining >= 500 && remaining < 600) {
+      return remaining >= 550
+        ? [WORK, WORK, WORK, WORK, CARRY, MOVE, MOVE]
+        : [WORK, WORK, WORK, WORK, CARRY, MOVE];
+    }
     if (role === "upgrader" && !lowStorage && (storageEnergy >= 50000 || hasCtrlContainer) && remaining >= 600) {
       const maxWork =
         rcl === 8

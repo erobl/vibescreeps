@@ -250,6 +250,14 @@ export class Hauler extends CreepJob {
       return;
     }
 
+    const sourceContainerIds = new Set(cache.sourceContainers.map(c => c.id));
+    const hasLinkNetwork = cache.links.length >= 2;
+    const hungryCtrlContainer =
+      !hasLinkNetwork &&
+      this.creep.room.storage !== undefined &&
+      this.creep.room.storage.store[RESOURCE_ENERGY] >= 25000 &&
+      cache.containers.some(c => !sourceContainerIds.has(c.id) && c.store[RESOURCE_ENERGY] < 1500);
+
     const liquidateNeedsEnergy = Boolean(
       typeof Memory !== "undefined" &&
       Memory.liquidate &&
@@ -263,6 +271,7 @@ export class Hauler extends CreepJob {
       (this.creep.room.energyAvailable < this.creep.room.energyCapacityAvailable ||
         cache.towersNeedingEnergy.length > 0 ||
         storageLinkNeedsEnergy ||
+        hungryCtrlContainer ||
         liquidateNeedsEnergy)
     ) {
       if (this.creep.withdraw(this.creep.room.storage, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {
