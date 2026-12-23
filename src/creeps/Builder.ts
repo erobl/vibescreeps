@@ -191,10 +191,11 @@ export class Builder extends CreepJob {
       case STRUCTURE_STORAGE:
       case STRUCTURE_TERMINAL:
       case STRUCTURE_EXTRACTOR:
-      case STRUCTURE_LAB:
         return 5;
-      case STRUCTURE_ROAD:
+      case STRUCTURE_LAB:
         return 6;
+      case STRUCTURE_ROAD:
+        return 7;
       default:
         return 10;
     }
