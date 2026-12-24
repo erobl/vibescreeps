@@ -260,11 +260,22 @@ export class SpawnManager {
         s => s.structureType !== STRUCTURE_WALL && s.structureType !== STRUCTURE_RAMPART && s.hits < s.hitsMax * 0.65
       );
     const wallTarget = getWallRepairTarget(this.room);
+    const plannedTiles = this.room.memory?.wallPlan?.tiles;
+    const plannedWallKeys =
+      plannedTiles && plannedTiles.length > 0
+        ? new Set<number>(plannedTiles.map(t => t.y * 50 + t.x))
+        : null;
+    const isManagedWall = (s: AnyStructure): boolean => {
+      if (s.structureType !== STRUCTURE_WALL && s.structureType !== STRUCTURE_RAMPART) {
+        return false;
+      }
+      return !plannedWallKeys || s.structureType === STRUCTURE_RAMPART || plannedWallKeys.has(s.pos.y * 50 + s.pos.x);
+    };
     const wallsNeedFortify =
       storageEnergy >= 100000 &&
       cache.structures.some(
         s =>
-          (s.structureType === STRUCTURE_WALL || s.structureType === STRUCTURE_RAMPART) &&
+          isManagedWall(s) &&
           s.hits !== undefined &&
           s.hitsMax !== undefined &&
           s.hits < Math.min(s.hitsMax, wallTarget * 0.9)

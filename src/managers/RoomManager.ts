@@ -305,6 +305,17 @@ export class RoomManager {
 
     const hasBuilders = cache.myCreeps.some(c => c.memory.role === "builder");
     const wallCap = hasBuilders ? TOWER_WALL_EMERGENCY_CAP : WALL_REPAIR_CAP;
+    const plannedTiles = this.room.memory?.wallPlan?.tiles;
+    const plannedWallKeys =
+      plannedTiles && plannedTiles.length > 0
+        ? new Set<number>(plannedTiles.map(t => t.y * 50 + t.x))
+        : null;
+    const isManagedWall = (s: AnyStructure): boolean => {
+      if (s.structureType !== STRUCTURE_WALL && s.structureType !== STRUCTURE_RAMPART) {
+        return false;
+      }
+      return !plannedWallKeys || s.structureType === STRUCTURE_RAMPART || plannedWallKeys.has(s.pos.y * 50 + s.pos.x);
+    };
 
     for (const tower of towers) {
       if (focusTarget) {
@@ -324,7 +335,7 @@ export class RoomManager {
         // Priority 1: save critically low walls/ramparts (< 5k HP) so fresh ramparts never decay
         const criticalWalls = cache.structures.filter(
           s =>
-            (s.structureType === STRUCTURE_WALL || s.structureType === STRUCTURE_RAMPART) &&
+            isManagedWall(s) &&
             s.hits !== undefined &&
             s.hitsMax !== undefined &&
             s.hits < Math.min(s.hitsMax, TOWER_WALL_EMERGENCY_CAP)
@@ -349,7 +360,7 @@ export class RoomManager {
         if (!hasBuilders) {
           const lowWalls = cache.structures.filter(
             s =>
-              (s.structureType === STRUCTURE_WALL || s.structureType === STRUCTURE_RAMPART) &&
+              isManagedWall(s) &&
               s.hits !== undefined &&
               s.hitsMax !== undefined &&
               s.hits < Math.min(s.hitsMax, wallCap)

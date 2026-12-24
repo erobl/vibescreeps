@@ -95,9 +95,24 @@ export class Builder extends CreepJob {
 
   private findWallToFortify(structures: Structure[]): Structure | null {
     const targetCap = getWallRepairTarget(this.creep.room);
+    const plannedTiles = this.creep.room.memory?.wallPlan?.tiles;
+    const plannedWallKeys =
+      plannedTiles && plannedTiles.length > 0
+        ? new Set<number>(plannedTiles.map(t => t.y * 50 + t.x))
+        : null;
+    const isManagedWall = (s: Structure): boolean => {
+      if (s.structureType !== STRUCTURE_WALL && s.structureType !== STRUCTURE_RAMPART) {
+        return false;
+      }
+      if (!plannedWallKeys) {
+        return true;
+      }
+      return s.structureType === STRUCTURE_RAMPART || plannedWallKeys.has(s.pos.y * 50 + s.pos.x);
+    };
+
     const lowWalls = structures.filter(
       s =>
-        (s.structureType === STRUCTURE_WALL || s.structureType === STRUCTURE_RAMPART) &&
+        isManagedWall(s) &&
         s.hits !== undefined &&
         s.hitsMax !== undefined &&
         s.hits < Math.min(s.hitsMax, targetCap)
@@ -124,7 +139,7 @@ export class Builder extends CreepJob {
       if (
         locked &&
         locked.room.name === this.creep.room.name &&
-        (locked.structureType === STRUCTURE_WALL || locked.structureType === STRUCTURE_RAMPART) &&
+        isManagedWall(locked) &&
         locked.hits !== undefined &&
         locked.hitsMax !== undefined &&
         locked.hits < Math.min(locked.hitsMax, bandCeiling)
