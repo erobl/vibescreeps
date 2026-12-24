@@ -242,14 +242,6 @@ export class Hauler extends CreepJob {
       }
     }
 
-    const target = this.pickSourceContainer(cache.sourceContainers);
-    if (target && !storageLinkNeedsEnergy) {
-      if (this.creep.withdraw(target, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {
-        this.moveToTarget(target, "#ffaa00");
-      }
-      return;
-    }
-
     const sourceContainerIds = new Set(cache.sourceContainers.map(c => c.id));
     const hasLinkNetwork = cache.links.length >= 2;
     const hungryCtrlContainer =
@@ -257,6 +249,29 @@ export class Hauler extends CreepJob {
       this.creep.room.storage !== undefined &&
       this.creep.room.storage.store[RESOURCE_ENERGY] >= 25000 &&
       cache.containers.some(c => !sourceContainerIds.has(c.id) && c.store[RESOURCE_ENERGY] < 1500);
+    const hasOverflowingSourceContainer = cache.sourceContainers.some(c => c.store[RESOURCE_ENERGY] >= 1600);
+
+    // When sitting on a large Storage reserve (>= 100k) and the Controller Container is hungry,
+    // shuttle directly from Storage so upgraders burn surplus at full speed instead of waiting on distant containers.
+    if (
+      hungryCtrlContainer &&
+      !hasOverflowingSourceContainer &&
+      this.creep.room.storage &&
+      this.creep.room.storage.store[RESOURCE_ENERGY] >= 100000
+    ) {
+      if (this.creep.withdraw(this.creep.room.storage, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {
+        this.moveToTarget(this.creep.room.storage, "#ffaa00");
+      }
+      return;
+    }
+
+    const target = this.pickSourceContainer(cache.sourceContainers);
+    if (target && !storageLinkNeedsEnergy) {
+      if (this.creep.withdraw(target, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {
+        this.moveToTarget(target, "#ffaa00");
+      }
+      return;
+    }
 
     const liquidateNeedsEnergy = Boolean(
       typeof Memory !== "undefined" &&
