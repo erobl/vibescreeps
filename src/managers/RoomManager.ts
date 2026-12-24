@@ -194,6 +194,18 @@ export class RoomManager {
     this.initMemory();
     this.updateRoomState();
     this.checkSafeMode();
+
+    // If an inherited hostile Storage is completely drained at RCL 4+, destroy it so we can build our own
+    if (
+      this.room.storage &&
+      !this.room.storage.my &&
+      this.room.storage.store.getUsedCapacity() === 0 &&
+      this.room.controller &&
+      this.room.controller.level >= 4
+    ) {
+      this.room.storage.destroy();
+    }
+
     this.wallPlanner.ensurePlan();
     this.roomPlanner.run();
     this.wallPlanner.run();
