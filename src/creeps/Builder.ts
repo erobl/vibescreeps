@@ -122,7 +122,8 @@ export class Builder extends CreepJob {
       return null;
     }
 
-    // Raise perimeter evenly in 100k HP bands so no single wall lags behind as a weak link
+    // Raise perimeter evenly in 100k HP bands, advancing once minHits is within 10k of the band
+    // boundary so minor rampart decay (300 HP/100t) can never trap builders at 100k.
     let minHits = lowWalls[0].hits;
     for (let i = 1; i < lowWalls.length; i++) {
       if (lowWalls[i].hits < minHits) {
@@ -131,7 +132,7 @@ export class Builder extends CreepJob {
     }
     const bandCeiling = Math.min(
       targetCap,
-      Math.max(50000, Math.ceil((minHits + 1) / FORTIFY_BAND_STEP) * FORTIFY_BAND_STEP)
+      Math.max(50000, (Math.floor((minHits + 10000) / FORTIFY_BAND_STEP) + 1) * FORTIFY_BAND_STEP)
     );
 
     if (this.creep.memory.repairTargetId) {

@@ -356,14 +356,20 @@ export class RoomManager {
           continue;
         }
 
-        // Priority 3: top up walls/ramparts up to WALL_REPAIR_CAP only when no builders are alive to do it cheaply
-        if (!hasBuilders) {
+        // Priority 3: top up walls/ramparts up to WALL_REPAIR_CAP when no builders are alive,
+        // or assist up to getWallRepairTarget() when Storage has a large surplus (>= 250k) and tower is >= 70% full.
+        const storageEnergy = this.room.storage ? this.room.storage.store[RESOURCE_ENERGY] : 0;
+        const surplusTowerFortify =
+          storageEnergy >= 250000 &&
+          tower.store[RESOURCE_ENERGY] >= tower.store.getCapacity(RESOURCE_ENERGY) * 0.7;
+        const effectiveWallCap = surplusTowerFortify ? getWallRepairTarget(this.room) : wallCap;
+        if (!hasBuilders || surplusTowerFortify) {
           const lowWalls = cache.structures.filter(
             s =>
               isManagedWall(s) &&
               s.hits !== undefined &&
               s.hitsMax !== undefined &&
-              s.hits < Math.min(s.hitsMax, wallCap)
+              s.hits < Math.min(s.hitsMax, effectiveWallCap)
           );
           if (lowWalls.length > 0) {
             lowWalls.sort((a, b) => a.hits - b.hits);
