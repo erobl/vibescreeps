@@ -19,8 +19,11 @@ export function getWallRepairTarget(room: Room): number {
 
   const overflowing = Boolean(room.memory?.energyOverflow);
 
-  if (rcl < 5 || storageEnergy < 50000) {
+  if (rcl < 3 || storageEnergy < 50000) {
     return WALL_REPAIR_CAP;
+  }
+  if (rcl < 5) {
+    return storageEnergy >= 300000 ? 500000 : WALL_REPAIR_CAP;
   }
   if (rcl === 5) {
     if (storageEnergy >= 400000 || overflowing) {

@@ -45,6 +45,7 @@ describe("PvP Defense (Wall Scaling, Tower Focus-Fire, Auto Safe Mode & Rampart 
       }) as any;
 
     assert.equal(getWallRepairTarget(mkRoom(4, 200000)), 50000);
+    assert.equal(getWallRepairTarget(mkRoom(3, 400000)), 500000);
     assert.equal(getWallRepairTarget(mkRoom(5, 40000)), 50000);
     assert.equal(getWallRepairTarget(mkRoom(5, 100000)), 200000);
     assert.equal(getWallRepairTarget(mkRoom(5, 200000)), 500000);
