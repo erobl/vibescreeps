@@ -242,6 +242,16 @@ export class Hauler extends CreepJob {
       }
     }
 
+    if (cache.ruinsWithEnergy.length > 0) {
+      const ruin = this.creep.pos.findClosestByRange(cache.ruinsWithEnergy);
+      if (ruin) {
+        if (this.creep.withdraw(ruin, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {
+          this.moveToTarget(ruin, "#ffaa00");
+        }
+        return;
+      }
+    }
+
     const sourceContainerIds = new Set(cache.sourceContainers.map(c => c.id));
     const hasLinkNetwork = cache.links.length >= 2;
     const hungryCtrlContainer =

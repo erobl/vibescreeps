@@ -82,12 +82,22 @@ export abstract class CreepJob {
       }
     }
 
-    // 2. Withdraw from tombstones with energy
+    // 2. Withdraw from tombstones or ruins with energy
     if (cache.tombstonesWithEnergy.length > 0) {
       const tombstone = this.creep.pos.findClosestByRange(cache.tombstonesWithEnergy);
       if (tombstone) {
         if (this.creep.withdraw(tombstone, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {
           this.moveToTarget(tombstone, "#ffaa00");
+        }
+        return;
+      }
+    }
+
+    if (cache.ruinsWithEnergy.length > 0) {
+      const ruin = this.creep.pos.findClosestByRange(cache.ruinsWithEnergy);
+      if (ruin) {
+        if (this.creep.withdraw(ruin, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {
+          this.moveToTarget(ruin, "#ffaa00");
         }
         return;
       }

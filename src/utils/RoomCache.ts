@@ -14,6 +14,7 @@ export interface RoomSnapshot {
   hostiles: Creep[];
   droppedEnergy: Resource[];
   tombstonesWithEnergy: Tombstone[];
+  ruinsWithEnergy: Ruin[];
   spawnOrExtNeedingEnergy: (StructureSpawn | StructureExtension)[];
   towersNeedingEnergy: StructureTower[];
   energyStructures: (StructureContainer | StructureStorage)[];
@@ -136,6 +137,12 @@ export class RoomCache {
     const tombstonesWithEnergy = room.find(FIND_TOMBSTONES, {
       filter: t => t.store[RESOURCE_ENERGY] >= 50
     });
+    const ruinsWithEnergy =
+      typeof FIND_RUINS !== "undefined"
+        ? room.find(FIND_RUINS, {
+            filter: r => r.store[RESOURCE_ENERGY] >= 50
+          })
+        : [];
 
     let hasHaulers = false;
     for (const name in Game.creeps) {
@@ -158,6 +165,7 @@ export class RoomCache {
       links,
       myCreeps,
       myStructures,
+      ruinsWithEnergy,
       sourceContainers,
       sources,
       spawnOrExtNeedingEnergy,
