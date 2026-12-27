@@ -60,9 +60,11 @@ export class Scout extends CreepJob {
         : 0;
 
     const existing = homeRoom.memory.remoteRooms[targetRoom.name];
-    const enabled = hasController && sources > 0 && !keepers && !ownedByOther;
+    const disabled = existing?.disabled;
+    const enabled = !disabled && hasController && sources > 0 && !keepers && !ownedByOther;
 
     homeRoom.memory.remoteRooms[targetRoom.name] = {
+      disabled,
       enabled,
       hasController,
       hasHostiles: hostiles,

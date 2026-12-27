@@ -41,6 +41,7 @@ declare global {
     reservationTicks: number;
     lastScouted: number;
     enabled: boolean;
+    disabled?: boolean;
     sourceIds?: Id<Source>[];
   }
 
