@@ -196,14 +196,15 @@ export class SpawnManager {
       : ctrlContainer !== undefined && ctrlContainer.store[RESOURCE_ENERGY] >= 1500;
     const storageEnergy = this.room.storage ? this.room.storage.store[RESOURCE_ENERGY] : 0;
 
+    const hasSourceInfra = sourceContainers.length > 0 || sourceLinks.length > 0;
     const harvesterTarget =
-      sourceContainers.length > 0 ? Math.max(sources.length, sourceContainers.length) : Math.max(3, sources.length);
+      hasSourceInfra ? Math.max(sources.length, sourceContainers.length) : Math.max(3, sources.length);
 
-    // At RCL 6+, sources with a Source Link beam energy directly and no longer need dedicated haulers
+    // At RCL 6+, sources with a Source Link beam energy directly; still keep >= 1 hauler whenever Storage or Links exist
     const unlinkedContainers = sourceContainers.filter(
       c => !sourceLinks.some(l => l.pos.inRangeTo(c.pos, 2))
     );
-    const baseHaulers = sourceContainers.length > 0 ? Math.max(1, unlinkedContainers.length) : 0;
+    const baseHaulers = hasSourceInfra || this.room.storage ? Math.max(1, unlinkedContainers.length) : 0;
     let haulerTarget = baseHaulers;
     if (haulerTarget > 0) {
       const fullUnlinked = unlinkedContainers.filter(c => c.store[RESOURCE_ENERGY] >= 1600).length;
@@ -288,7 +289,7 @@ export class SpawnManager {
 
     let builderTarget = 0;
     if (hasConstructionSites) {
-      builderTarget = sourceContainers.length === 0 ? 4 : 2;
+      builderTarget = !hasSourceInfra && !this.room.storage ? 4 : 2;
     } else if (underSiegeWithWalls) {
       builderTarget = 2;
     } else if (wallsNeedFortify) {

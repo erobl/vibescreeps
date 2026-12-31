@@ -202,6 +202,8 @@ export class Builder extends CreepJob {
       }
       case STRUCTURE_EXTENSION:
         return rushSourceContainers ? 4 : 3;
+      case STRUCTURE_RAMPART:
+        return 3;
       case STRUCTURE_TOWER:
         return 4;
       case STRUCTURE_STORAGE:

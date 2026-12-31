@@ -331,8 +331,8 @@ export class RoomManager {
         }
       }
 
-      if (tower.store[RESOURCE_ENERGY] > tower.store.getCapacity(RESOURCE_ENERGY) * 0.5) {
-        // Priority 1: save critically low walls/ramparts (< 5k HP) so fresh ramparts never decay
+      // Priority 1: save critically low walls/ramparts (< 5k HP) whenever tower has >= 100 energy so ramparts never decay to 0
+      if (tower.store[RESOURCE_ENERGY] >= 100) {
         const criticalWalls = cache.structures.filter(
           s =>
             isManagedWall(s) &&
@@ -345,7 +345,9 @@ export class RoomManager {
           tower.repair(criticalWalls[0]);
           continue;
         }
+      }
 
+      if (tower.store[RESOURCE_ENERGY] > tower.store.getCapacity(RESOURCE_ENERGY) * 0.5) {
         // Priority 2: repair damaged non-wall structures (< 80% HP)
         const damagedNonWalls = cache.structures.filter(
           s => s.structureType !== STRUCTURE_WALL && s.structureType !== STRUCTURE_RAMPART && s.hits < s.hitsMax * 0.8
