@@ -26,7 +26,7 @@ interface RemoteSpawnOrder {
   targetRoom?: string;
 }
 
-const MAX_REMOTE_ROOMS = 1;
+const MAX_REMOTE_ROOMS = 2;
 const SCOUT_STALE_TICKS = 5000;
 
 export class SpawnManager {
