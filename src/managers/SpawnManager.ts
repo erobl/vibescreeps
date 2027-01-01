@@ -1,7 +1,14 @@
+import {
+  RAMPART_CATCHUP_LAG,
+  WALL_REPAIR_CAP,
+  getMinManagedWallHits,
+  getPlannedWallKeys,
+  getWallRepairTarget,
+  isManagedWall
+} from "managers/RoomManager";
 import { CreepRole } from "creeps/CreepJob";
 import { LinkManager } from "managers/LinkManager";
 import { RoomCache } from "utils/RoomCache";
-import { getWallRepairTarget } from "managers/RoomManager";
 
 export interface RoleTargets {
   harvester: number;
@@ -261,25 +268,26 @@ export class SpawnManager {
         s => s.structureType !== STRUCTURE_WALL && s.structureType !== STRUCTURE_RAMPART && s.hits < s.hitsMax * 0.65
       );
     const wallTarget = getWallRepairTarget(this.room);
-    const plannedTiles = this.room.memory?.wallPlan?.tiles;
-    const plannedWallKeys =
-      plannedTiles && plannedTiles.length > 0
-        ? new Set<number>(plannedTiles.map(t => t.y * 50 + t.x))
-        : null;
-    const isManagedWall = (s: AnyStructure): boolean => {
-      if (s.structureType !== STRUCTURE_WALL && s.structureType !== STRUCTURE_RAMPART) {
-        return false;
-      }
-      return !plannedWallKeys || s.structureType === STRUCTURE_RAMPART || plannedWallKeys.has(s.pos.y * 50 + s.pos.x);
-    };
+    const plannedWallKeys = getPlannedWallKeys(this.room);
+    const minManagedWallHits = getMinManagedWallHits(this.room, cache.structures);
     const wallsNeedFortify =
       storageEnergy >= 100000 &&
       cache.structures.some(
         s =>
-          isManagedWall(s) &&
+          isManagedWall(s, plannedWallKeys) &&
           s.hits !== undefined &&
           s.hitsMax !== undefined &&
           s.hits < Math.min(s.hitsMax, wallTarget * 0.9)
+      );
+    const rampartsNeedCatchUp =
+      storageEnergy >= 30000 &&
+      minManagedWallHits > WALL_REPAIR_CAP &&
+      cache.structures.some(
+        s =>
+          s.structureType === STRUCTURE_RAMPART &&
+          s.hits !== undefined &&
+          s.hitsMax !== undefined &&
+          s.hits < Math.min(s.hitsMax, minManagedWallHits) - RAMPART_CATCHUP_LAG
       );
     const underSiegeWithWalls =
       (this.room.memory.defcon ?? 0) >= 1 &&
@@ -294,6 +302,8 @@ export class SpawnManager {
       builderTarget = 2;
     } else if (wallsNeedFortify) {
       builderTarget = energyOverflow ? 3 : storageEnergy >= 250000 ? 2 : 1;
+    } else if (rampartsNeedCatchUp) {
+      builderTarget = 1;
     } else if (needsPreTowerRepair) {
       builderTarget = 1;
     }

@@ -8,6 +8,49 @@ import { WallPlanner } from "managers/WallPlanner";
 
 export const WALL_REPAIR_CAP = 50000;
 export const TOWER_WALL_EMERGENCY_CAP = 5000;
+export const RAMPART_CATCHUP_LAG = 25000;
+
+export function getPlannedWallKeys(room: Room): Set<number> | null {
+  const plannedTiles = room.memory?.wallPlan?.tiles;
+  if (!plannedTiles || plannedTiles.length === 0) {
+    return null;
+  }
+  return new Set<number>(plannedTiles.map(t => t.y * 50 + t.x));
+}
+
+export function isManagedWall(s: Structure, plannedWallKeys: Set<number> | null): boolean {
+  if (s.structureType !== STRUCTURE_WALL && s.structureType !== STRUCTURE_RAMPART) {
+    return false;
+  }
+  return !plannedWallKeys || s.structureType === STRUCTURE_RAMPART || plannedWallKeys.has(s.pos.y * 50 + s.pos.x);
+}
+
+/**
+ * Returns the minimum HP among managed constructed walls in the room (0 if none exist).
+ * Used to keep decaying ramparts matched to the surrounding wall perimeter.
+ */
+export function getMinManagedWallHits(room: Room, structures: Structure[]): number {
+  const plannedWallKeys = getPlannedWallKeys(room);
+  let minHits = Infinity;
+  for (const s of structures) {
+    if (
+      s.structureType === STRUCTURE_WALL &&
+      (!plannedWallKeys || plannedWallKeys.has(s.pos.y * 50 + s.pos.x)) &&
+      s.hits !== undefined &&
+      s.hits < minHits
+    ) {
+      minHits = s.hits;
+    }
+  }
+  return minHits === Infinity ? 0 : minHits;
+}
+
+/**
+ * Target HP that idle towers maintain on ramparts so decay never leaves ramparts weaker than walls.
+ */
+export function getRampartUpkeepTarget(room: Room, structures: Structure[]): number {
+  return Math.max(WALL_REPAIR_CAP, getMinManagedWallHits(room, structures));
+}
 
 /**
  * Dynamic wall & rampart HP target scaled by RCL and Storage energy reserves.
@@ -305,17 +348,8 @@ export class RoomManager {
 
     const hasBuilders = cache.myCreeps.some(c => c.memory.role === "builder");
     const wallCap = hasBuilders ? TOWER_WALL_EMERGENCY_CAP : WALL_REPAIR_CAP;
-    const plannedTiles = this.room.memory?.wallPlan?.tiles;
-    const plannedWallKeys =
-      plannedTiles && plannedTiles.length > 0
-        ? new Set<number>(plannedTiles.map(t => t.y * 50 + t.x))
-        : null;
-    const isManagedWall = (s: AnyStructure): boolean => {
-      if (s.structureType !== STRUCTURE_WALL && s.structureType !== STRUCTURE_RAMPART) {
-        return false;
-      }
-      return !plannedWallKeys || s.structureType === STRUCTURE_RAMPART || plannedWallKeys.has(s.pos.y * 50 + s.pos.x);
-    };
+    const plannedWallKeys = getPlannedWallKeys(this.room);
+    const rampartUpkeepTarget = getRampartUpkeepTarget(this.room, cache.structures);
 
     for (const tower of towers) {
       if (focusTarget) {
@@ -335,7 +369,7 @@ export class RoomManager {
       if (tower.store[RESOURCE_ENERGY] >= 100) {
         const criticalWalls = cache.structures.filter(
           s =>
-            isManagedWall(s) &&
+            isManagedWall(s, plannedWallKeys) &&
             s.hits !== undefined &&
             s.hitsMax !== undefined &&
             s.hits < Math.min(s.hitsMax, TOWER_WALL_EMERGENCY_CAP)
@@ -358,21 +392,23 @@ export class RoomManager {
           continue;
         }
 
-        // Priority 3: top up walls/ramparts up to WALL_REPAIR_CAP when no builders are alive,
-        // or assist up to getWallRepairTarget() when Storage has a large surplus (>= 250k) and tower is >= 70% full.
+        // Priority 3: when no builders are alive, maintain ramparts up to the room's wall floor
+        // (and walls up to WALL_REPAIR_CAP); when Storage has a large surplus (>= 250k) and
+        // tower is >= 70% full, assist fortifying all walls/ramparts up to getWallRepairTarget().
         const storageEnergy = this.room.storage ? this.room.storage.store[RESOURCE_ENERGY] : 0;
         const surplusTowerFortify =
           storageEnergy >= 250000 &&
           tower.store[RESOURCE_ENERGY] >= tower.store.getCapacity(RESOURCE_ENERGY) * 0.7;
         const effectiveWallCap = surplusTowerFortify ? getWallRepairTarget(this.room) : wallCap;
+        const effectiveRampartCap = Math.max(effectiveWallCap, rampartUpkeepTarget);
         if (!hasBuilders || surplusTowerFortify) {
-          const lowWalls = cache.structures.filter(
-            s =>
-              isManagedWall(s) &&
-              s.hits !== undefined &&
-              s.hitsMax !== undefined &&
-              s.hits < Math.min(s.hitsMax, effectiveWallCap)
-          );
+          const lowWalls = cache.structures.filter(s => {
+            if (!isManagedWall(s, plannedWallKeys) || s.hits === undefined || s.hitsMax === undefined) {
+              return false;
+            }
+            const cap = s.structureType === STRUCTURE_RAMPART ? effectiveRampartCap : effectiveWallCap;
+            return s.hits < Math.min(s.hitsMax, cap);
+          });
           if (lowWalls.length > 0) {
             lowWalls.sort((a, b) => a.hits - b.hits);
             tower.repair(lowWalls[0]);

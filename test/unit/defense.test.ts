@@ -1,5 +1,11 @@
 import "../../src/main";
-import { getWallRepairTarget, pickTowerFocusTarget, shouldActivateSafeMode } from "../../src/managers/RoomManager";
+import {
+  getMinManagedWallHits,
+  getRampartUpkeepTarget,
+  getWallRepairTarget,
+  pickTowerFocusTarget,
+  shouldActivateSafeMode
+} from "../../src/managers/RoomManager";
 import { SpawnManager } from "../../src/managers/SpawnManager";
 import { assert } from "chai";
 
@@ -35,6 +41,12 @@ describe("PvP Defense (Wall Scaling, Tower Focus-Fire, Auto Safe Mode & Rampart 
     g.STRUCTURE_STORAGE = "storage";
     g.STRUCTURE_TERMINAL = "terminal";
     g.STRUCTURE_TOWER = "tower";
+    g.STRUCTURE_WALL = "constructedWall";
+    g.STRUCTURE_RAMPART = "rampart";
+    g.STRUCTURE_CONTAINER = "container";
+    g.STRUCTURE_LINK = "link";
+    g.STRUCTURE_EXTENSION = "extension";
+    g.STRUCTURE_EXTRACTOR = "extractor";
   });
 
   it("scales wall HP targets dynamically by RCL and Storage energy", () => {
@@ -118,5 +130,34 @@ describe("PvP Defense (Wall Scaling, Tower Focus-Fire, Auto Safe Mode & Rampart 
     const r7Def = SpawnManager.buildBody("defender", 3000, { rampartDefender: true, rcl: 7 });
     assert.equal(r7Def.filter(p => p === "attack").length, 22);
     assert.equal(r7Def.filter(p => p === "move").length, 11);
+  });
+
+  it("computes rampart upkeep target from lowest managed wall while ignoring abandoned walls", () => {
+    const room = {
+      memory: {
+        wallPlan: {
+          tiles: [
+            { x: 10, y: 10 },
+            { x: 11, y: 10 },
+            { x: 12, y: 10 }
+          ]
+        }
+      }
+    } as any;
+
+    const structures = [
+      { hits: 200000, hitsMax: 300000000, pos: makePos(10, 10), structureType: STRUCTURE_WALL },
+      { hits: 250000, hitsMax: 300000000, pos: makePos(11, 10), structureType: STRUCTURE_WALL },
+      { hits: 50000, hitsMax: 10000000, pos: makePos(12, 10), structureType: STRUCTURE_RAMPART },
+      // Abandoned unplanned wall with low HP should be ignored
+      { hits: 1000, hitsMax: 300000000, pos: makePos(40, 40), structureType: STRUCTURE_WALL }
+    ] as any[];
+
+    assert.equal(getMinManagedWallHits(room, structures), 200000);
+    assert.equal(getRampartUpkeepTarget(room, structures), 200000);
+
+    // Falls back to WALL_REPAIR_CAP (50k) when no managed walls exist
+    assert.equal(getMinManagedWallHits(room, [structures[2]]), 0);
+    assert.equal(getRampartUpkeepTarget(room, [structures[2]]), 50000);
   });
 });

@@ -1,6 +1,11 @@
+import {
+  getMinManagedWallHits,
+  getPlannedWallKeys,
+  getWallRepairTarget,
+  isManagedWall
+} from "managers/RoomManager";
 import { CreepJob } from "creeps/CreepJob";
 import { RoomCache } from "utils/RoomCache";
-import { getWallRepairTarget } from "managers/RoomManager";
 
 const FORTIFY_BAND_STEP = 100000;
 
@@ -95,27 +100,17 @@ export class Builder extends CreepJob {
 
   private findWallToFortify(structures: Structure[]): Structure | null {
     const targetCap = getWallRepairTarget(this.creep.room);
-    const plannedTiles = this.creep.room.memory?.wallPlan?.tiles;
-    const plannedWallKeys =
-      plannedTiles && plannedTiles.length > 0
-        ? new Set<number>(plannedTiles.map(t => t.y * 50 + t.x))
-        : null;
-    const isManagedWall = (s: Structure): boolean => {
-      if (s.structureType !== STRUCTURE_WALL && s.structureType !== STRUCTURE_RAMPART) {
-        return false;
-      }
-      if (!plannedWallKeys) {
-        return true;
-      }
-      return s.structureType === STRUCTURE_RAMPART || plannedWallKeys.has(s.pos.y * 50 + s.pos.x);
-    };
+    const plannedWallKeys = getPlannedWallKeys(this.creep.room);
+    const rampartTarget = Math.max(targetCap, getMinManagedWallHits(this.creep.room, structures));
+    const getCap = (s: Structure): number =>
+      Math.min(s.hitsMax, s.structureType === STRUCTURE_RAMPART ? rampartTarget : targetCap);
 
     const lowWalls = structures.filter(
       s =>
-        isManagedWall(s) &&
+        isManagedWall(s, plannedWallKeys) &&
         s.hits !== undefined &&
         s.hitsMax !== undefined &&
-        s.hits < Math.min(s.hitsMax, targetCap)
+        s.hits < getCap(s)
     );
     if (lowWalls.length === 0) {
       delete this.creep.memory.repairTargetId;
@@ -131,7 +126,7 @@ export class Builder extends CreepJob {
       }
     }
     const bandCeiling = Math.min(
-      targetCap,
+      rampartTarget,
       Math.max(50000, (Math.floor((minHits + 10000) / FORTIFY_BAND_STEP) + 1) * FORTIFY_BAND_STEP)
     );
 
@@ -140,10 +135,10 @@ export class Builder extends CreepJob {
       if (
         locked &&
         locked.room.name === this.creep.room.name &&
-        isManagedWall(locked) &&
+        isManagedWall(locked, plannedWallKeys) &&
         locked.hits !== undefined &&
         locked.hitsMax !== undefined &&
-        locked.hits < Math.min(locked.hitsMax, bandCeiling)
+        locked.hits < Math.min(getCap(locked), bandCeiling)
       ) {
         return locked;
       }
